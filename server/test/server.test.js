@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -182,4 +182,29 @@ test('pushMemory 返回带 id 的条目', () => {
   assert.equal(item.id, 7);
   assert.equal(item.text, '她记得主人怕打雷');
   assert.equal(item.at, 123);
+});
+
+// ---- 情绪词表（对齐参考实现的 10 种）----
+test('10 种情绪都收', () => {
+  for (const e of EMOTIONS) assert.equal(normEmotion(e), e);
+  assert.equal(EMOTIONS.size, 10);
+});
+
+test('旧词自动归一，不破坏现有 hooks', () => {
+  assert.equal(normEmotion('surprise'), 'surprised');
+  assert.equal(normEmotion('sleep'), 'sleepy');
+  assert.equal(normEmotion('idle'), 'calm');
+});
+
+test('大小写与空白不影响', () => {
+  assert.equal(normEmotion('  HAPPY '), 'happy');
+});
+
+test('未知/非字符串回落 talk', () => {
+  assert.equal(normEmotion('无聊'), 'talk');
+  assert.equal(normEmotion(''), 'talk');
+  assert.equal(normEmotion(undefined), 'talk');
+  assert.equal(normEmotion(123), 'talk');
+  // think 不在 10 种词表里（它是姿势不是情绪），应回落 talk
+  assert.equal(normEmotion('think'), 'talk');
 });

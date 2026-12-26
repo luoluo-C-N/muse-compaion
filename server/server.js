@@ -217,6 +217,16 @@ function normalizeNotice(body){
 const MINDS_BUSY_MODES = new Set(['quiet', 'daily']);
 const MODES = new Set(['quiet', 'daily', 'roast', 'together']);
 function normMode(v, fallback){ return MODES.has(v) ? v : fallback; }
+// 情绪词表对齐参考实现的 10 种；旧值 surprise/sleep/idle 归一成新词，未知一律回落 talk。
+const EMOTIONS = new Set(['calm','happy','shy','sad','angry','surprised','confused','smug','sleepy','worried']);
+const LEGACY_EMOTIONS = { surprise: 'surprised', sleep: 'sleepy', idle: 'calm' };
+function normEmotion(v){
+  if (typeof v !== 'string') return 'talk';
+  let e = v.trim().toLowerCase();
+  if (!e) return 'talk';
+  if (LEGACY_EMOTIONS[e]) e = LEGACY_EMOTIONS[e];
+  return EMOTIONS.has(e) ? e : 'talk';
+}
 const BUSY_FRESH_MS = 120000;
 function throttleCheck(now, text, force, opts){
   if(force) return null;
@@ -366,7 +376,7 @@ const server = http.createServer(async (req, res) => {
         const throttled = throttleCheck(now, text, !!body.force || replyTo !== null,
           { urgent: !!body.urgent, salience: body.salience, inReplyTo: replyTo !== null });
         if (throttled) return json(res, 429, { ok: false, throttled: true, ...throttled });
-        const emotion = ['idle','talk','think','surprise','happy','sleep'].includes(body.emotion) ? body.emotion : 'talk';
+        const emotion = normEmotion(body.emotion);
         const ev = { seq: nextSeq(), type: 'reply', text, emotion, at: now };
         state.events.push(ev); state.events = state.events.slice(-100); logHistory({seq:ev.seq,type:'muse',text,emotion,at:now}); state.last_reply_at = now; bumpStat(now,'replies');
         if (replyTo !== null) { state.used_replies.push(replyTo); state.used_replies = state.used_replies.slice(-200); }
@@ -559,4 +569,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };

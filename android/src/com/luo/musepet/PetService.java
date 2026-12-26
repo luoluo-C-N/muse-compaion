@@ -536,14 +536,63 @@ public class PetService extends AccessibilityService {
     }
 
     private int emotionSprite(String e) {
-        if (e == null) return R.drawable.pet_talk;
-        switch (e) {
-            case "idle": return R.drawable.pet_idle;
-            case "think": return R.drawable.pet_think;
-            case "surprise": return R.drawable.pet_surprise;
-            case "happy": return R.drawable.pet_happy;
-            case "sleep": return R.drawable.pet_sleep;
+        return poseSprite(Emotions.pose(e));
+    }
+
+    /** 姿势底座名 → 实际图片；以后补了新素材只需要动这里。 */
+    private int poseSprite(String pose) {
+        if (pose == null) return R.drawable.pet_talk;
+        switch (pose) {
+            case Emotions.IDLE: return R.drawable.pet_idle;
+            case Emotions.THINK: return R.drawable.pet_think;
+            case Emotions.SURPRISE: return R.drawable.pet_surprise;
+            case Emotions.HAPPY: return R.drawable.pet_happy;
+            case Emotions.SLEEP: return R.drawable.pet_sleep;
+            case Emotions.TALK:
             default: return R.drawable.pet_talk;
+        }
+    }
+
+    /** 情绪的表情层：染色。暂停/断网时的灰度仍然优先。 */
+    private void applyEmotionTint(boolean paused) {
+        if (petImage == null) return;
+        if (paused || !online) {
+            ColorMatrix cm = new ColorMatrix();
+            cm.setSaturation(0f);
+            petImage.setColorFilter(new ColorMatrixColorFilter(cm));
+            return;
+        }
+        int tint = talking ? Emotions.tint(talkingEmotion) : 0;
+        if (tint != 0) {
+            petImage.setColorFilter(new android.graphics.PorterDuffColorFilter(
+                    tint, android.graphics.PorterDuff.Mode.SRC_ATOP));
+        } else {
+            petImage.clearColorFilter();
+        }
+    }
+
+    /** 情绪的表情层：动作（生气抖一下、难过沉一下、害羞上浮一下）。 */
+    private void applyEmotionMotion(String emotion) {
+        if (petView == null) return;
+        int effect = Emotions.effect(emotion);
+        if (effect == Emotions.EFFECT_SHAKE) {
+            petView.animate().cancel();
+            float d = dp(3);
+            petView.animate().translationX(-d).setDuration(60)
+                    .withEndAction(() -> petView.animate().translationX(d).setDuration(60)
+                            .withEndAction(() -> petView.animate().translationX(-d / 2).setDuration(50)
+                                    .withEndAction(() -> petView.animate().translationX(0).setDuration(60).start())
+                                    .start())
+                            .start())
+                    .start();
+        } else if (effect == Emotions.EFFECT_SINK) {
+            petView.animate().translationY(dp(4)).setDuration(220)
+                    .withEndAction(() -> petView.animate().translationY(0).setDuration(360).start())
+                    .start();
+        } else if (effect == Emotions.EFFECT_BOB) {
+            petView.animate().translationY(-dp(3)).setDuration(160)
+                    .withEndAction(() -> petView.animate().translationY(0).setDuration(240).start())
+                    .start();
         }
     }
 
@@ -658,15 +707,8 @@ public class PetService extends AccessibilityService {
             currentSprite = sprite;
             petImage.setImageResource(sprite);
         }
-        if (paused || !online) {
-            ColorMatrix cm = new ColorMatrix();
-            cm.setSaturation(0f);
-            petImage.setColorFilter(new ColorMatrixColorFilter(cm));
-            petImage.setAlpha(paused ? 0.8f : 0.9f);
-        } else {
-            petImage.clearColorFilter();
-            petImage.setAlpha(1f);
-        }
+        applyEmotionTint(paused);
+        petImage.setAlpha((paused || !online) ? (paused ? 0.8f : 0.9f) : 1f);
         if (petStateCapsule != null) {
             String label = paused ? "休息中"
                     : muted ? "🌙 安静"
@@ -1054,6 +1096,7 @@ public class PetService extends AccessibilityService {
             int cardW = (int) (sw * 0.72); // 屏宽70-75%
             talking = true;
             updatePetState();
+            applyEmotionMotion(talkingEmotion);
             petPeekReaction();
             cancelHalfHide();
             bubbleShownAt = System.currentTimeMillis();
