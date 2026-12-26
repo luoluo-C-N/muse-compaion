@@ -77,6 +77,7 @@ public class MainActivity extends Activity {
     private TextView longtermStatus;
     private final java.util.Map<Integer, Button> sizeChips = new java.util.HashMap<>();
     private LinearLayout blacklistList;
+    private TextView sizeValue;
     private LinearLayout historyList;
     private String memoryFilter = "all";
     private EditText memorySearch;
@@ -1312,6 +1313,18 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void deleteMemory(long id) {
+        if (id < 0) return;
+        new Thread(() -> {
+            try {
+                JSONObject b = new JSONObject();
+                b.put("id", id);
+                Api.postJson("/memory/delete", b, prefs.token());
+                handler.post(this::refreshMemories);
+            } catch (Exception ignored) {}
+        }).start();
+    }
+
     /** 改一条记忆的正文（服务端 /memory/update），空内容不让存。 */
     private void editMemory(long id, String oldText) {
         if (id < 0) return;
@@ -1385,26 +1398,15 @@ public class MainActivity extends Activity {
             }
             row.addView(col, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView edit = text("✎", 14, 0xFF8A5FA8, true);
-            edit.setContentDescription("编辑这条记忆");
-            edit.setPadding(dp(10), dp(6), dp(2), dp(6));
-            edit.setOnClickListener(v -> editMemory(id, m.optString("text", "")));
-            row.addView(edit);
-            TextView del = text("✕", 15, 0xFFE56AA0, true);
-            del.setContentDescription("删除这条记忆");
-            del.setPadding(dp(12), dp(6), dp(2), dp(6));
-            del.setOnClickListener(v -> {
-                if (id < 0) return;
-                new Thread(() -> {
-                    try {
-                        JSONObject b = new JSONObject();
-                        b.put("id", id);
-                        Api.postJson("/memory/delete", b, prefs.token());
-                        handler.post(this::refreshMemories);
-                    } catch (Exception ignored) {}
-                }).start();
-            });
-            row.addView(del);
+            TextView more = text("⋯", 18, 0xFFB8A6D9, true);
+            more.setContentDescription("更多操作");
+            more.setPadding(dp(12), dp(2), dp(2), dp(6));
+            more.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                    .setItems(new String[]{"编辑", "删除"}, (d, which) -> {
+                        if (which == 0) editMemory(id, m.optString("text", ""));
+                        else deleteMemory(id);
+                    }).show());
+            row.addView(more);
             memoryListBox.addView(row);
             View line = new View(this);
             line.setBackground(rounded(0xFFF1EAFB, 1));
@@ -1549,10 +1551,8 @@ public class MainActivity extends Activity {
         taskList.removeAllViews();
         java.util.List<org.json.JSONObject> list = loadTasks();
         if (list.isEmpty()) {
-            ImageView boat = new ImageView(this);
-            boat.setImageResource(R.drawable.pet_sleep);
-            boat.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            LinearLayout.LayoutParams boatLp = new LinearLayout.LayoutParams(dp(110), dp(140));
+            BoatView boat = new BoatView(this);
+            LinearLayout.LayoutParams boatLp = new LinearLayout.LayoutParams(dp(150), dp(140));
             boatLp.gravity = Gravity.CENTER_HORIZONTAL;
             boatLp.topMargin = dp(48);
             boat.setLayoutParams(boatLp);
@@ -2086,21 +2086,24 @@ public class MainActivity extends Activity {
     private View buildPermissionCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("连接与权限"));
-        Button pairBtn = button("① 和 Muse 配对", 0xFFB79CED, Color.WHITE);
-        pairBtn.setOnClickListener(v -> startPairing());
-        card.addView(pairBtn);
-        codeView = text("", 19, 0xFFE56AA0, true);
-        codeView.setGravity(Gravity.CENTER);
-        codeView.setPadding(0, dp(10), 0, 0);
-        codeView.setVisibility(View.GONE);
-        card.addView(codeView);
-        // 长期配对码：给她留一把长期钥匙
-        TextView ltTitle = text("🔑 长期配对码", 14, 0xFF4A3A75, true);
-        ltTitle.setPadding(0, dp(14), 0, 0);
-        card.addView(ltTitle);
-        longtermStatus = text("给她留一把长期钥匙，换手机/重装输入就能回来，不用再反复配对。", 12, 0xFF9A86C8, false);
-        longtermStatus.setPadding(0, dp(4), 0, 0);
-        card.addView(longtermStatus);
+        card.addView(settingRow("长期配对码", "换手机 / 重装时用它回来", herValueText(),
+                () -> showLongtermDialog()));
+        sizeValue = herValueText();
+        card.addView(settingRow("悬浮小人大小", "小 / 中 / 大", sizeValue,
+                () -> showSizeDialog()));
+        TextView hint = text("在无障碍列表里找到「Muse 小宠物（只读陪看）」并开启。若提示“受限设置”，先到 设置→应用→Muse 小宠物→右上角菜单→允许受限设置，再回来开启。小宠物容易消失的话，再打开自启动和后台运行，并在最近任务里锁定它。", 12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(10), 0, 0);
+        card.addView(hint);
+        refreshSizeValue();
+        return card;
+    }
+
+    private void showLongtermDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        longtermStatus = text("", 12, 0xFF9A86C8, false);
+        box.addView(longtermStatus);
         longtermInput = new EditText(this);
         longtermInput.setHint("至少8位，字母+数字混合");
         longtermInput.setTextSize(14);
@@ -2108,20 +2111,23 @@ public class MainActivity extends Activity {
         longtermInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         longtermInput.setBackground(sticker(0xFFFFFBFD, 18, 0xFFFFC7DC));
         longtermInput.setPadding(dp(14), dp(10), dp(14), dp(10));
-        LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ltLp.topMargin = dp(8);
-        longtermInput.setLayoutParams(ltLp);
-        card.addView(longtermInput);
+        box.addView(longtermInput);
         longtermBtn = button("留一把长期钥匙", 0xFFB79CED, Color.WHITE);
         longtermBtn.setOnClickListener(v -> longtermAction());
-        card.addView(longtermBtn);
-        // 小人大小三档
-        TextView sizeTitle = text("🎀 悬浮小人大小", 14, 0xFF4A3A75, true);
-        sizeTitle.setPadding(0, dp(14), 0, 0);
-        card.addView(sizeTitle);
-        LinearLayout sizeRow = new LinearLayout(this);
-        sizeRow.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(longtermBtn);
+        updateLongtermUi();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("长期配对码")
+                .setView(box)
+                .setPositiveButton("好", null)
+                .show();
+    }
+
+    private void showSizeDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        sizeChips.clear();
         String[] sizeNames = {"小", "中", "大"};
         for (int i = 0; i < 3; i++) {
             final int idx = i;
@@ -2131,7 +2137,6 @@ public class MainActivity extends Activity {
             b.setMinHeight(dp(38));
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            blp.topMargin = dp(8);
             if (i > 0) blp.leftMargin = dp(8);
             b.setLayoutParams(blp);
             b.setOnClickListener(v -> {
@@ -2141,56 +2146,38 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "小人变" + sizeNames[idx] + "啦", Toast.LENGTH_SHORT).show();
             });
             sizeChips.put(i, b);
-            sizeRow.addView(b);
+            box.addView(b);
         }
-        card.addView(sizeRow);
         refreshSizeChips();
-        updateLongtermUi();
-        Button a11yBtn = button("② 打开系统无障碍设置", 0xFFFFC7DC, 0xFF7A3B5E);
-        a11yBtn.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            } catch (Exception e) {
-                Toast.makeText(this, "打不开设置，请手动去 设置→无障碍", Toast.LENGTH_LONG).show();
-            }
-        });
-        card.addView(a11yBtn);
-        Button batteryBtn = button("③ 加入电池白名单（防消失）", 0xFFEDE7FB, 0xFF6B5B95);
-        batteryBtn.setOnClickListener(v -> requestBatteryWhitelist());
-        card.addView(batteryBtn);
-        TextView hint = text("在无障碍列表里找到「Muse 小宠物（只读陪看）」并开启。若提示“受限设置”，先到 设置→应用→Muse 小宠物→右上角菜单→允许受限设置，再回来开启。小宠物容易消失的话，再打开自启动和后台运行，并在最近任务里锁定它。", 12, 0xFF9A86C8, false);
-        hint.setPadding(0, dp(10), 0, 0);
-        card.addView(hint);
-        return card;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("悬浮小人大小")
+                .setView(box)
+                .setPositiveButton("好", null)
+                .show();
+    }
+
+    private void refreshSizeValue() {
+        if (sizeValue == null) return;
+        int s = prefs.petSize();
+        sizeValue.setText(s == 2 ? "大" : s == 1 ? "中" : "小");
     }
 
     /** 状态贴纸卡：一排小卡，可点跳转对应设置。 */
     private View buildStatusCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("她一直在这"));
-        String[][] chips = {
-                {"pair", "💜 配对"}, {"a11y", "👁 无障碍"}, {"battery", "🔋 电池白名单"},
-                {"mode", "🎀 档位"}, {"watch", "🌸 陪看"}, {"mute", "🌙 安静"},
+        String[][] rows = {
+                {"pair", "和 Muse 配对", "配对后她才能陪你看屏"},
+                {"a11y", "无障碍", "开着她才能看见画面"},
+                {"battery", "电池白名单", "防止系统把她杀掉"},
+                {"watch", "陪看", "陪看中 / 已暂停"},
+                {"mute", "安静", "安静一小时"},
         };
-        for (int row = 0; row < 2; row++) {
-            LinearLayout r = new LinearLayout(this);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            for (int col = 0; col < 3; col++) {
-                String[] c = chips[row * 3 + col];
-                TextView chip = text(c[1], 12, 0xFF6B5B95, false);
-                chip.setGravity(Gravity.CENTER);
-                chip.setBackground(sticker(0xFFFFF3F7, 14, 0xFFFFE3EF));
-                chip.setPadding(dp(4), dp(8), dp(4), dp(8));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lp.topMargin = dp(8);
-                if (col > 0) lp.leftMargin = dp(8);
-                chip.setLayoutParams(lp);
-                chip.setOnClickListener(v -> onStatusChip(c[0]));
-                statusChips.put(c[0], chip);
-                r.addView(chip);
-            }
-            card.addView(r);
+        for (String[] r : rows) {
+            TextView value = text("", 13, 0xFF9A86C8, false);
+            value.setPadding(dp(8), 0, dp(2), 0);
+            statusChips.put(r[0], value);
+            card.addView(settingRow(r[1], r[2], value, () -> onStatusChip(r[0])));
         }
         statsLine = text("观测记录加载中…", 12, 0xFF9A86C8, false);
         statsLine.setPadding(0, dp(10), 0, 0);
@@ -3310,12 +3297,10 @@ public class MainActivity extends Activity {
     };
 
     private void setChip(String key, String label, boolean ok) {
-        TextView chip = statusChips.get(key);
-        if (chip == null) return;
-        chip.setText(label);
-        chip.setTextColor(ok ? 0xFF5B4A8A : 0xFFB8A6D9);
-        chip.setBackground(sticker(ok ? 0xFFE7DBFF : 0xFFFFF3F7, 14,
-                ok ? 0xFFB79CED : 0xFFFFE3EF));
+        TextView value = statusChips.get(key);
+        if (value == null) return;
+        value.setText(label);
+        value.setTextColor(ok ? 0xFF5B4A8A : 0xFFB8A6D9);
     }
 
     private void refreshStatus() {
@@ -3407,6 +3392,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSizeChips() {
+        refreshSizeValue();
         for (java.util.Map.Entry<Integer, Button> e : sizeChips.entrySet()) {
             boolean sel = prefs.petSize() == e.getKey();
             e.getValue().setBackground(sticker(sel ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
