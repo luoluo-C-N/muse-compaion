@@ -3,10 +3,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$PWD/.."
-export JAVA_HOME="$ROOT/toolchain/jdk"
-export PATH="$JAVA_HOME/bin:$PATH"
-SDK="$ROOT/toolchain/sdk"
+# CI 适配：本地有 toolchain 就用本地的，否则用 runner 的 JDK17 + Android SDK
+if [ -x "$ROOT/toolchain/jdk/bin/javac" ]; then
+  export JAVA_HOME="$ROOT/toolchain/jdk"
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$ROOT/toolchain/sdk}}"
 BT="$SDK/build-tools/34.0.0"
+[ -x "$BT/aapt2" ] || BT="$(ls -d "$SDK"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+# 精灵图：仓库里以 base64 文本存放（连接器只能推文本），缺 png 时解码
+for f in sprites-base64/*.png.b64; do
+  [ -e "$f" ] || continue
+  out="res/drawable-nodpi/$(basename "$f" .b64)"
+  [ -f "$out" ] || { mkdir -p res/drawable-nodpi; base64 -d "$f" > "$out"; }
+done
 ANDROID_JAR="$SDK/platforms/android-34/android.jar"
 OUT="$PWD/build"
 rm -rf "$OUT"
@@ -19,7 +29,7 @@ echo "== aapt2 compile/link =="
   --manifest AndroidManifest.xml \
   --java "$OUT/gen" \
   --min-sdk-version 30 --target-sdk-version 34 \
-  --version-code 26 --version-name 3.5 \
+  --version-code "${MUSEPET_VERSION_CODE:-27}" --version-name "${MUSEPET_VERSION_NAME:-3.6}" \
   "$OUT/res.zip"
 
 echo "== javac =="
@@ -34,11 +44,11 @@ echo "== d8 =="
 
 echo "== package =="
 cd "$OUT/dex" && zip -q ../unsigned.apk classes.dex && cd "$PWD"
-# zipalign 在此环境缺 libc++，跳过对齐（不影响安装，仅性能优化）
-cp "$OUT/unsigned.apk" "$OUT/aligned.apk"
+# zipalign 本地环境缺 libc++ 会失败，失败就跳过对齐（不影响安装）
+"$BT/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk" 2>/dev/null || cp "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
-KEYSTORE="$ROOT/runtime/musepet.keystore"
-mkdir -p "$ROOT/runtime"
+KEYSTORE="${MUSEPET_KEYSTORE:-$ROOT/runtime/musepet.keystore}"
+mkdir -p "$(dirname "$KEYSTORE")"
 # 仓库是公开的，签名口令不能写死在脚本里。本地已有 keystore 的话，
 # 本地已有 keystore 时导出原口令到该环境变量即可
 : "${MUSEPET_STORE_PASS:?请先设置环境变量 MUSEPET_STORE_PASS（签名库口令，不要提交到仓库）}"
@@ -50,7 +60,7 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 "$BT/apksigner" sign --ks "$KEYSTORE" \
   --ks-pass "pass:$MUSEPET_STORE_PASS" --key-pass "pass:$MUSEPET_STORE_PASS" \
-  --out "$ROOT/MusePet.apk" "$OUT/aligned.apk"
-"$BT/apksigner" verify --verbose "$ROOT/MusePet.apk" | head -5
-ls -la "$ROOT/MusePet.apk"
-echo "构建完成: $ROOT/MusePet.apk"
+  --out "${MUSEPET_APK_OUT:-$ROOT/MusePet.apk}" "$OUT/aligned.apk"
+"$BT/apksigner" verify --verbose "${MUSEPET_APK_OUT:-$ROOT/MusePet.apk}" | head -5
+ls -la "${MUSEPET_APK_OUT:-$ROOT/MusePet.apk}"
+echo "构建完成: ${MUSEPET_APK_OUT:-$ROOT/MusePet.apk}"
