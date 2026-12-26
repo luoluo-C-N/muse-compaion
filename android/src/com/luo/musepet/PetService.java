@@ -272,6 +272,21 @@ public class PetService extends AccessibilityService {
         } catch (Exception ignored) { f.delete(); }
     }
 
+    /** 旋转屏幕后把悬浮小人重新夹回新屏幕范围内。 */
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        try {
+            if (petParams == null || petView == null || wm == null) return;
+            int sw = getResources().getDisplayMetrics().widthPixels;
+            int sh = getResources().getDisplayMetrics().heightPixels;
+            petParams.y = Math.max(dp(30), Math.min(petParams.y, sh - dp(petH() + 20)));
+            petParams.x = petPeeked ? peekedX() : halfHiddenX();
+            wm.updateViewLayout(petView, petParams);
+            updatePetState();
+        } catch (Exception ignored) {}
+    }
+
     /** 幂等启动循环：重连/重复 onServiceConnected 时先清旧回调再排，避免双跑或不跑。 */
     private void ensureLoops() {
         handler.removeCallbacks(captureLoop);

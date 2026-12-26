@@ -204,8 +204,14 @@ public class MainActivity extends Activity {
         applyTheme();
 
         FrameLayout content = new FrameLayout(this);
-        content.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        // 宽屏（平板/折叠屏展开）时把内容限制在 640dp 内并居中，避免一行拉太长
+        boolean wide = getResources().getConfiguration().screenWidthDp >= 600;
+        int contentW = wide
+                ? Math.min(getResources().getDisplayMetrics().widthPixels, dp(640))
+                : LinearLayout.LayoutParams.MATCH_PARENT;
+        LinearLayout.LayoutParams contentLp = new LinearLayout.LayoutParams(contentW, 0, 1f);
+        if (wide) contentLp.gravity = Gravity.CENTER_HORIZONTAL;
+        content.setLayoutParams(contentLp);
         View homePage = buildChatPage();
         View memoryPage = buildMemoryPage();
         View tasksPage = buildTasksPage();
@@ -222,7 +228,15 @@ public class MainActivity extends Activity {
         content.addView(herPage);
         content.addView(porchPage);
         root.addView(content);
-        root.addView(buildTabBar());
+        View tabBar = buildTabBar();
+        if (wide) {
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    Math.min(getResources().getDisplayMetrics().widthPixels, dp(640)),
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            tlp.gravity = Gravity.CENTER_HORIZONTAL;
+            tabBar.setLayoutParams(tlp);
+        }
+        root.addView(tabBar);
 
         setContentView(root);
         switchTab("home");
