@@ -1625,6 +1625,14 @@ public class PetService extends AccessibilityService {
                 return;
             }
             float[] grid = luminanceGrid(bmp);
+            // 几乎全黑：多半是受保护页面（FLAG_SECURE / DRM）或屏幕刚灭，宁可不传
+            double meanLum = 0;
+            for (float v : grid) meanLum += v;
+            meanLum /= grid.length;
+            if (meanLum < 3.0) {
+                bmp.recycle();
+                return;
+            }
             if (lastGrid != null) {
                 double sum = 0;
                 int changed = 0;
