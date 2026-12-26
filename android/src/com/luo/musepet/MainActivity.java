@@ -48,6 +48,8 @@ public class MainActivity extends Activity {
     private TextView statusCapsule;
     private LinearLayout rootView;
     private View stageRoot;
+    private android.widget.ImageView stageBgImage;
+    private View stageBgDim;
     private TextView intimacyLine;
     private TextView greetingLine;
     private LinearLayout taskList;
@@ -204,8 +206,14 @@ public class MainActivity extends Activity {
         applyTheme();
 
         FrameLayout content = new FrameLayout(this);
-        content.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        // 宽屏（平板/折叠屏展开）时把内容限制在 640dp 内并居中，避免一行拉太长
+        boolean wide = getResources().getConfiguration().screenWidthDp >= 600;
+        int contentW = wide
+                ? Math.min(getResources().getDisplayMetrics().widthPixels, dp(640))
+                : LinearLayout.LayoutParams.MATCH_PARENT;
+        LinearLayout.LayoutParams contentLp = new LinearLayout.LayoutParams(contentW, 0, 1f);
+        if (wide) contentLp.gravity = Gravity.CENTER_HORIZONTAL;
+        content.setLayoutParams(contentLp);
         View homePage = buildChatPage();
         View memoryPage = buildMemoryPage();
         View tasksPage = buildTasksPage();
@@ -222,12 +230,33 @@ public class MainActivity extends Activity {
         content.addView(herPage);
         content.addView(porchPage);
         root.addView(content);
-        root.addView(buildTabBar());
+        View tabBar = buildTabBar();
+        if (wide) {
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    Math.min(getResources().getDisplayMetrics().widthPixels, dp(640)),
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            tlp.gravity = Gravity.CENTER_HORIZONTAL;
+            tabBar.setLayoutParams(tlp);
+        }
+        root.addView(tabBar);
 
         setContentView(root);
         switchTab("home");
         refreshStatus();
         pollChat();
+        if (getIntent() != null && Intent.ACTION_ASSIST.equals(getIntent().getAction())) {
+            handler.postDelayed(this::focusChat, 350);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && Intent.ACTION_ASSIST.equals(intent.getAction())) {
+            switchTab("home");
+            handler.postDelayed(this::focusChat, 300);
+        }
     }
 
     // ---------- 页签 ----------
@@ -453,7 +482,7 @@ public class MainActivity extends Activity {
         chatMicCircle.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
         chatMicCircle.setOnClickListener(v -> {
             if (chatInput.getText().toString().trim().length() > 0) sendChat();
-            else Toast.makeText(this, "语音还没做好，先打字陪我 💜", Toast.LENGTH_SHORT).show();
+            else startVoiceInput();
         });
         inputRow.addView(chatMicCircle);
         inputRow.setMinimumHeight(dp(54));
@@ -596,6 +625,13 @@ public class MainActivity extends Activity {
     private View buildStage() {
         FrameLayout stage = new FrameLayout(this);
         stageRoot = stage;
+        stageBgImage = new android.widget.ImageView(this);
+        stageBgImage.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        stage.addView(stageBgImage, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        stageBgDim = new View(this);
+        stage.addView(stageBgDim, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         applyTheme();
 
         String[][] deco = {
@@ -903,6 +939,81 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    // ---------- 语音听写（系统 SpeechRecognizer） ----------
+    private android.speech.SpeechRecognizer speechRecognizer;
+    private boolean speechListening = false;
+
+    private void startVoiceInput() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 1001);
+            return;
+        }
+        if (speechListening && speechRecognizer != null) {
+            try { speechRecognizer.stopListening(); } catch (Exception ignored) {}
+            speechListening = false;
+            return;
+        }
+        if (speechRecognizer == null) {
+            speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            speechRecognizer.setRecognitionListener(new android.speech.RecognitionListener() {
+                @Override public void onReadyForSpeech(android.os.Bundle b) {}
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float v) {}
+                @Override public void onBufferReceived(byte[] b) {}
+                @Override public void onEndOfSpeech() { speechListening = false; }
+                @Override public void onError(int error) {
+                    speechListening = false;
+                    Toast.makeText(MainActivity.this, "没听清，再说一次吧", Toast.LENGTH_SHORT).show();
+                }
+                @Override public void onResults(android.os.Bundle results) {
+                    speechListening = false;
+                    ArrayList<String> list = results.getStringArrayList(
+                            android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (list != null && !list.isEmpty() && chatInput != null) {
+                        chatInput.setText(list.get(0));
+                        chatInput.setSelection(chatInput.getText().length());
+                    }
+                }
+                @Override public void onPartialResults(android.os.Bundle b) {}
+                @Override public void onEvent(int i, android.os.Bundle b) {}
+            });
+        }
+        try {
+            android.content.Intent intent = new android.content.Intent(
+                    android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            speechRecognizer.startListening(intent);
+            speechListening = true;
+            Toast.makeText(this, "听你说…再点一下可以停", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            speechListening = false;
+            Toast.makeText(this, "这台手机没有可用的语音识别", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 1001 && grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            startVoiceInput();
+        } else if (requestCode == 1001) {
+            Toast.makeText(this, "没有麦克风权限，听写用不了；打字也一样能聊", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (speechRecognizer != null) {
+            try { speechRecognizer.destroy(); } catch (Exception ignored) {}
+            speechRecognizer = null;
+        }
+    }
+
     private void sendChat() {
         if (chatInput == null) return;
         String t = chatInput.getText().toString().trim();
@@ -1065,6 +1176,17 @@ public class MainActivity extends Activity {
             Toast.makeText(this, checked ? "好，陪你的事我会记住" : "好，只留聊天文字，不记长期记忆", Toast.LENGTH_SHORT).show();
         });
         card.addView(memorySwitch);
+        Switch recallSwitch = museSwitch();
+        recallSwitch.setText("自动想起 · 把最近 5 条记忆带进上下文，让她接得上旧梗");
+        recallSwitch.setTextSize(13);
+        recallSwitch.setTextColor(0xFF6B5B95);
+        recallSwitch.setChecked(prefs.recallEnabled());
+        recallSwitch.setOnCheckedChangeListener((v, checked) -> {
+            prefs.setRecallEnabled(checked);
+            Api.postState(prefs, PetService.isRunning());
+            Toast.makeText(this, checked ? "好，她聊天时会想起最近的事" : "好，她不会主动带出记忆", Toast.LENGTH_SHORT).show();
+        });
+        card.addView(recallSwitch);
         return card;
     }
 
@@ -1871,9 +1993,11 @@ public class MainActivity extends Activity {
         root.addView(buildVoiceCard());
         root.addView(buildNoticeCard());
         root.addView(buildThemeCard());
+        root.addView(buildAssistantCard());
+        root.addView(buildProjectionCard());
         root.addView(buildBlacklistCard());
         root.addView(buildHourlyCapCard());
-        TextView footer = text("Muse 小宠物 v3.3 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
+        TextView footer = text("Muse 小宠物 v3.4 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
@@ -2063,15 +2187,80 @@ public class MainActivity extends Activity {
         final LinearLayout onlineBox = new LinearLayout(this);
         onlineBox.setOrientation(LinearLayout.VERTICAL);
 
+        // 服务商预设：点一下填好地址/模型/音色（Key 仍要自己填）
+        final String[] presetKeys = TtsPresets.keys();
+        final String[] presetNames = TtsPresets.names();
+        final String[] curPreset = {"custom"};
+        final LinearLayout voiceRow = new LinearLayout(this);
+        voiceRow.setOrientation(LinearLayout.HORIZONTAL);
+        voiceRow.setPadding(0, dp(6), 0, 0);
+        final Runnable[] rebuildVoices = new Runnable[1];
+
         final EditText ep = field(prefs.ttsEndpoint(), "接口地址，如 https://api.openai.com/v1/audio/speech");
         final EditText key = field(prefs.ttsKey(), "API Key");
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         final EditText model = field(prefs.ttsModel(), "模型，如 tts-1");
         final EditText voice = field(prefs.ttsVoice(), "音色，如 alloy");
+        rebuildVoices[0] = () -> {
+            voiceRow.removeAllViews();
+            String[] vs = TtsPresets.voices(curPreset[0]);
+            if (vs.length == 0) {
+                voiceRow.addView(text("自定义接口：音色自己填", 11, 0xFFB8A6D9, false));
+                return;
+            }
+            for (String v : vs) {
+                Button vb = button(v, 0xFFFFF3F7, 0xFF6B5B95);
+                vb.setTextSize(11);
+                vb.setPadding(dp(2), dp(4), dp(2), dp(4));
+                vb.setMinWidth(0);
+                vb.setMinimumWidth(0);
+                LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (voiceRow.getChildCount() > 0) vlp.leftMargin = dp(3);
+                vb.setLayoutParams(vlp);
+                vb.setOnClickListener(x -> voice.setText(v));
+                voiceRow.addView(vb);
+            }
+        };
+
+        // 预设行
+        LinearLayout presetRow = new LinearLayout(this);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        presetRow.setPadding(0, dp(6), 0, 0);
+        Button[] presetChips = new Button[presetKeys.length];
+        for (int i = 0; i < presetKeys.length; i++) {
+            final int pi = i;
+            Button chip = button(presetNames[i], 0xFFFFF3F7, 0xFF6B5B95);
+            chip.setTextSize(12);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) plp.leftMargin = dp(4);
+            chip.setLayoutParams(plp);
+            chip.setOnClickListener(v -> {
+                TtsPresets.Preset pr = TtsPresets.ALL[pi];
+                curPreset[0] = pr.key;
+                if (!pr.endpoint.isEmpty()) ep.setText(pr.endpoint);
+                model.setText(pr.model);
+                voice.setText(pr.voice);
+                for (int j = 0; j < presetChips.length; j++) {
+                    boolean active = j == pi;
+                    presetChips[j].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+                    presetChips[j].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+                }
+                rebuildVoices[0].run();
+            });
+            presetChips[i] = chip;
+            presetRow.addView(chip);
+        }
+        onlineBox.addView(text("服务商预设（Key 还是要自己填）", 11, 0xFF9A86C8, false));
+        onlineBox.addView(presetRow);
         onlineBox.addView(ep);
         onlineBox.addView(key);
         onlineBox.addView(model);
         onlineBox.addView(voice);
+        onlineBox.addView(text("音色（点一下填入）", 11, 0xFF9A86C8, false));
+        onlineBox.addView(voiceRow);
+        rebuildVoices[0].run();
         Button save = button("保存在线配置", 0xFFB79CED, Color.WHITE);
         save.setOnClickListener(v -> {
             prefs.setTtsEndpoint(ep.getText().toString().trim());
@@ -2566,6 +2755,64 @@ public class MainActivity extends Activity {
             stageRoot.setBackground(new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR, stageColors()));
         }
+        // 背景图（如果选了）：盖在渐变上、压暗层再盖在图上
+        String uri = prefs.bgUri();
+        boolean hasBg = uri != null && !uri.isEmpty();
+        if (stageBgImage != null) {
+            if (hasBg) {
+                try {
+                    stageBgImage.setImageURI(Uri.parse(uri));
+                    stageBgImage.setVisibility(View.VISIBLE);
+                } catch (Exception e) {
+                    stageBgImage.setVisibility(View.GONE);
+                    hasBg = false;
+                }
+            } else {
+                stageBgImage.setVisibility(View.GONE);
+            }
+        }
+        if (stageBgDim != null) {
+            stageBgDim.setVisibility(hasBg ? View.VISIBLE : View.GONE);
+            stageBgDim.setBackgroundColor(0xFF000000 | (Math.round(prefs.bgDim() * 2.55f) << 24));
+        }
+    }
+
+    private static final int REQ_PICK_BG = 1002;
+
+    private void pickBackgroundImage() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            startActivityForResult(i, REQ_PICK_BG);
+        } catch (Exception e) {
+            Toast.makeText(this, "这台手机没有文件选择器", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_BG && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {}
+            prefs.setBgUri(uri.toString());
+            applyTheme();
+            Toast.makeText(this, "背景换好啦", Toast.LENGTH_SHORT).show();
+        }
+        if (requestCode == REQ_PROJECTION && resultCode == RESULT_OK && data != null) {
+            try {
+                Intent i = new Intent(this, ProjectionService.class);
+                i.putExtra(ProjectionService.EXTRA_RESULT_CODE, resultCode);
+                i.putExtra(ProjectionService.EXTRA_RESULT_DATA, data);
+                startForegroundService(i);
+                Toast.makeText(this, "录屏备用采集开了", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "起不来，可能是系统不让", Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private View buildThemeCard() {
@@ -2597,6 +2844,64 @@ public class MainActivity extends Activity {
         }
         card.addView(row);
         refreshThemeChips(chips, keys);
+
+        // 背景图 + 压暗
+        TextView bgHint = text("背景图（可选，存在手机里）", 12, 0xFF9A86C8, false);
+        bgHint.setPadding(0, dp(12), 0, 0);
+        card.addView(bgHint);
+        LinearLayout bgRow = new LinearLayout(this);
+        bgRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button pick = button("选一张背景图", 0xFFFFF3F7, 0xFF6B5B95);
+        pick.setTextSize(12);
+        pick.setOnClickListener(v -> pickBackgroundImage());
+        Button clear = button("不用背景图", 0xFFFFF3F7, 0xFF6B5B95);
+        clear.setTextSize(12);
+        clear.setOnClickListener(v -> {
+            prefs.setBgUri("");
+            applyTheme();
+            Toast.makeText(this, "背景图拿掉了", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        pick.setLayoutParams(plp);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        clp.leftMargin = dp(6);
+        clear.setLayoutParams(clp);
+        bgRow.addView(pick);
+        bgRow.addView(clear);
+        card.addView(bgRow);
+
+        int[] dims = {0, 20, 40, 60};
+        String[] dimNames = {"不压暗", "淡", "中", "深"};
+        Button[] dimChips = new Button[dims.length];
+        LinearLayout dimRow = new LinearLayout(this);
+        dimRow.setOrientation(LinearLayout.HORIZONTAL);
+        dimRow.setPadding(0, dp(6), 0, 0);
+        for (int i = 0; i < dims.length; i++) {
+            final int d = dims[i];
+            Button chip = button(dimNames[i], 0xFFFFF3F7, 0xFF6B5B95);
+            chip.setTextSize(12);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) dlp.leftMargin = dp(4);
+            chip.setLayoutParams(dlp);
+            chip.setOnClickListener(v -> {
+                prefs.setBgDim(d);
+                applyTheme();
+                for (int j = 0; j < dimChips.length; j++) {
+                    boolean active = dims[j] == d;
+                    dimChips[j].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+                    dimChips[j].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+                }
+            });
+            dimChips[i] = chip;
+            dimRow.addView(chip);
+        }
+        card.addView(dimRow);
+        for (int j = 0; j < dimChips.length; j++) {
+            boolean active = dims[j] == prefs.bgDim();
+            dimChips[j].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+            dimChips[j].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+        }
         return card;
     }
 
@@ -2620,6 +2925,75 @@ public class MainActivity extends Activity {
     private void bumpIntimacy() {
         prefs.addIntimacy(1);
         refreshIntimacy();
+    }
+
+    // ---------- 录屏备用采集 ----------
+    private static final int REQ_PROJECTION = 1004;
+    private TextView projectionStatus;
+
+    private View buildProjectionCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("录屏备用采集（实验）"));
+        TextView hint = text("无障碍截图不可用时的备用抓屏路线。需要系统录屏授权，会常驻一条通知。"
+                + "和主路线同一套门槛：锁屏、暂停、静音、键盘弹出、敏感页、黑名单都不看。",
+                12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(4), 0, dp(6));
+        card.addView(hint);
+        projectionStatus = text("", 12, 0xFF9A86C8, false);
+        projectionStatus.setPadding(0, 0, 0, dp(6));
+        card.addView(projectionStatus);
+        Button start = button("开启录屏备用采集（要授权）", 0xFFB79CED, Color.WHITE);
+        start.setOnClickListener(v -> {
+            try {
+                android.media.projection.MediaProjectionManager mpm =
+                        (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+                if (mpm == null) {
+                    Toast.makeText(this, "这台手机不支持录屏采集", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION);
+            } catch (Exception e) {
+                Toast.makeText(this, "打不开录屏授权", Toast.LENGTH_SHORT).show();
+            }
+        });
+        card.addView(start);
+        Button stop = button("停止录屏备用采集", 0xFFFFF3F7, 0xFF6B5B95);
+        stop.setOnClickListener(v -> {
+            stopService(new Intent(this, ProjectionService.class));
+            refreshProjectionStatus();
+            Toast.makeText(this, "停了", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(6);
+        card.addView(stop, slp);
+        refreshProjectionStatus();
+        return card;
+    }
+
+    private void refreshProjectionStatus() {
+        if (projectionStatus == null) return;
+        projectionStatus.setText(ProjectionService.isRunning()
+                ? "正在用录屏备用采集" : "没在跑（默认用无障碍截图）");
+        projectionStatus.setTextColor(ProjectionService.isRunning() ? 0xFF7ED6A5 : 0xFF9A86C8);
+    }
+
+    private View buildAssistantCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("系统数字助理"));
+        TextView hint = text("把这个小宠物设成系统数字助理后，用系统的助理手势就能唤起它，直接进小屋聊天。"
+                + "小宠物只做入口，不读系统助理的语音、也不替 Muse 思考。注意：选它会顶替现在的默认助理（Muse 本体），想好了再选。", 12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(4), 0, dp(8));
+        card.addView(hint);
+        Button go = button("去系统里选默认数字助理", 0xFFB79CED, Color.WHITE);
+        go.setOnClickListener(v -> {
+            try { startActivity(new Intent("android.settings.ACTION_VOICE_INPUT_SETTINGS")); }
+            catch (Exception e) {
+                try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {}
+            }
+        });
+        card.addView(go);
+        return card;
     }
 
     private View buildBlacklistCard() {

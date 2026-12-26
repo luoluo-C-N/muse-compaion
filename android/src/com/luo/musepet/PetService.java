@@ -272,6 +272,42 @@ public class PetService extends AccessibilityService {
         } catch (Exception ignored) { f.delete(); }
     }
 
+    /** 录屏备用采集：和主路线同一套门槛，失败即不看。 */
+    static boolean projectionAllowed() {
+        PetService s = instance;
+        if (s == null || s.prefs == null) return false;
+        try {
+            if (s.prefs.paused()) return false;
+            if (System.currentTimeMillis() < s.prefs.mutedUntil()) return false;
+            KeyguardManager km = (KeyguardManager) s.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) return false;
+            if (s.isKeyboardVisible()) return false;
+            if (s.hasSensitiveNode()) return false;
+            String pkg = s.foregroundPkg;
+            if (pkg == null || pkg.isEmpty() || s.prefs.isBlacklisted(pkg) || s.isSystemUi(pkg)) return false;
+            return true;
+        } catch (Exception e) { return false; }
+    }
+    static String projectionPkg() {
+        PetService s = instance;
+        return s == null || s.foregroundPkg == null ? "" : s.foregroundPkg;
+    }
+
+    /** 旋转屏幕后把悬浮小人重新夹回新屏幕范围内。 */
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        try {
+            if (petParams == null || petView == null || wm == null) return;
+            int sw = getResources().getDisplayMetrics().widthPixels;
+            int sh = getResources().getDisplayMetrics().heightPixels;
+            petParams.y = Math.max(dp(30), Math.min(petParams.y, sh - dp(petH() + 20)));
+            petParams.x = petPeeked ? peekedX() : halfHiddenX();
+            wm.updateViewLayout(petView, petParams);
+            updatePetState();
+        } catch (Exception ignored) {}
+    }
+
     /** 幂等启动循环：重连/重复 onServiceConnected 时先清旧回调再排，避免双跑或不跑。 */
     private void ensureLoops() {
         handler.removeCallbacks(captureLoop);
