@@ -12,11 +12,26 @@ const STATE_FILE = path.join(DATA, 'state.json');
 
 let state = { longterm: null, seq: 0, events: [], pending: [], pairs: {}, tokens: {}, device: null, history: [], last_reply_at: 0, last_user_reply_at: 0, last_frame_at: 0, unanswered: 0, stats: {} };
 try { state = { ...state, ...JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) }; } catch {}
+// 可选管理令牌：不写进 state.json（避免随状态快照一起落盘/外泄），只在内存里比对。
+let ADMIN_TOKEN = null;
+try {
+  const t = fs.readFileSync(path.join(DATA, 'admin.token'), 'utf8').trim();
+  if (t.length >= 16) ADMIN_TOKEN = t;
+} catch {}
+if (!Array.isArray(state.notes)) state.notes = [];           // 用户快速回复队列（与截图分开）
+if (!Array.isArray(state.used_replies)) state.used_replies = []; // 已被用过的用户回复 seq
 function save() {
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
   fs.renameSync(tmp, STATE_FILE);
 }
+// 截图是高频事件，每次都整份写盘会放大 IO；合并成最多每秒一次落盘。
+let saveTimer = null;
+function scheduleSave() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => { saveTimer = null; try { save(); } catch {} }, 1000);
+}
+process.on('exit', () => { if (saveTimer) { clearTimeout(saveTimer); try { save(); } catch {} } });
 function nextSeq() { return ++state.seq; }
 function logHistory(entry){ state.history.push(entry); state.history = state.history.slice(-500); }
 function json(res, code, obj) {
@@ -36,38 +51,66 @@ async function readJson(req) {
   const b = await readBody(req, 64 * 1024);
   try { return JSON.parse(b.toString('utf8') || '{}'); } catch { return {}; }
 }
+const TOKEN_TTL_MS = 180 * 24 * 3600 * 1000; // 180 天后要求重新配对
 function authed(req) {
   const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  return t && state.tokens[crypto.createHash('sha256').update(t).digest('hex')];
+  if (!t) return false;
+  const h = crypto.createHash('sha256').update(t).digest('hex');
+  const rec = state.tokens[h];
+  if (!rec) return false;
+  if (rec.expires && rec.expires < Date.now()) { delete state.tokens[h]; scheduleSave(); return false; }
+  return rec;
 }
 function isLocal(req) {
   const a = req.socket.remoteAddress || '';
   return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 }
+// 任何反代都会带上其中至少一个头；换代理（nginx / caddy / frp 等）时也不会漏判。
+const PROXY_HEADERS = [
+  'cf-connecting-ip', 'cf-ray', 'cf-ipcountry', 'x-forwarded-for', 'x-forwarded-host',
+  'x-real-ip', 'forwarded', 'true-client-ip', 'x-client-ip', 'x-cluster-client-ip',
+  'via', 'x-proxyuser-ip', 'x-original-forwarded-for',
+];
 // 经 Tunnel 进来的请求 remoteAddress 也是本机，靠 X-Forwarded-For 区分：
 // cloudflared 会带 cf-connecting-ip / x-forwarded-for，本地直连没有。
 function isAdmin(req) {
-  return isLocal(req) && !req.headers['cf-connecting-ip'] && !req.headers['x-forwarded-for'];
+  if (!isLocal(req)) return false;
+  for (const h of PROXY_HEADERS) if (req.headers[h]) return false;
+  // 可选的管理令牌（data/admin.token 存在时启用）：即使将来换了不带代理头的转发方式，
+  // 公网请求也拿不到管理员身份。Muse 的 hooks 带上 X-Muse-Admin 头即可。
+  const t = ADMIN_TOKEN;
+  if (!t) return true;
+  const got = String(req.headers['x-muse-admin'] || '');
+  const a = Buffer.from(got, 'utf8'), b = Buffer.from(t, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 // ---- 长期配对码（只存加盐哈希，不记日志）----
-function hashLongterm(code, salt) { return crypto.scryptSync(code, salt, 32).toString('hex'); }
-function setLongterm(code) {
+// 用异步 scrypt：同步版会把整个 Node 进程卡住，攻击者连续试码就能拖垮服务。
+function hashLongterm(code, salt) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(code, salt, 32, (err, key) => err ? reject(err) : resolve(key.toString('hex')));
+  });
+}
+async function setLongterm(code) {
   const salt = crypto.randomBytes(16).toString('hex');
-  state.longterm = { salt, hash: hashLongterm(code, salt), updated: Date.now() };
+  state.longterm = { salt, hash: await hashLongterm(code, salt), updated: Date.now() };
   save();
 }
 function validLongtermCode(code) {
   return typeof code === 'string' && code.length >= 8 && code.length <= 64
     && /[A-Za-z]/.test(code) && /[0-9]/.test(code);
 }
-function checkLongterm(code) {
+async function checkLongterm(code) {
   if (!state.longterm || typeof code !== 'string') return false;
-  const h = Buffer.from(hashLongterm(code, state.longterm.salt), 'hex');
+  const h = Buffer.from(await hashLongterm(code, state.longterm.salt), 'hex');
   const want = Buffer.from(state.longterm.hash, 'hex');
   return h.length === want.length && crypto.timingSafeEqual(h, want);
 }
 const ltFails = new Map(); // ip -> {fails, locked_until}
+const pairReqs = new Map(); // ip -> [时间戳...]，未登录配对请求限流
+// 换 IP 就能绕过按 IP 的锁，再补一层全局失败上限。
+let ltGlobalFails = 0, ltGlobalLockedUntil = 0;
 function clientIp(req) {
   return String(req.headers['cf-connecting-ip'] || (req.headers['x-forwarded-for'] || '').split(',')[0] || req.socket.remoteAddress || '').trim();
 }
@@ -77,21 +120,37 @@ function clientIp(req) {
 const SPEAK_GAP_MS = { quiet: 180000, daily: 60000, roast: 30000, together: 12000 };
 const HOURLY_CAP = { quiet: 10, daily: 20, roast: 30, together: 40 };
 const FRAME_TTL_MS = 120000;
-function todayKey(now){ const d=new Date(now); return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate(); }
+// 固定按主人所在的东八区切日，避免服务器在 UTC 时“今日”在北京时间早上 8 点跳变。
+const DAY_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
+function todayKey(now){ return DAY_FMT.format(new Date(now)); }
 function bumpStat(now, key){ const k=todayKey(now); state.stats[k]=state.stats[k]||{frames:0,replies:0}; state.stats[k][key]++; 
   const keys=Object.keys(state.stats).sort(); while(keys.length>14) delete state.stats[keys.shift()]; }
 function statsToday(now){ return state.stats[todayKey(now)]||{frames:0,replies:0}; }
 function repliesLastHour(now){ return state.history.filter(h=>h.type==='muse'&&now-h.at<3600000).length; }
 function normalizeText(t){ return String(t).toLowerCase().replace(/[\s，。！？、,.!?~～…·:：;；"'“”‘’（）()【】\[\]]/g,''); }
-function similarity(a,b){ a=normalizeText(a); b=normalizeText(b); if(!a||!b) return 0; if(a===b) return 1;
+// 用 Jaccard（交集/并集）而不是“交集/较短一句”。原来的写法只要短句被长句包含
+// 就一定判重（“好耶” vs “好耶这个好看”），会误伤正常的短回应。
+function similarity(a,b){
+  a=normalizeText(a); b=normalizeText(b);
+  if(!a||!b) return 0;
+  if(a===b) return 1;
+  // 极短句（<4 字）不做模糊判重，只认完全相同
+  if(a.length<4 || b.length<4) return 0;
   const grams=t=>{const s=new Set(); for(let i=0;i<t.length-1;i++) s.add(t.slice(i,i+2)); return s;};
-  const ga=grams(a), gb=grams(b); if(!ga.size||!gb.size) return a===b?1:0;
+  const ga=grams(a), gb=grams(b);
+  if(!ga.size||!gb.size) return 0;
   let inter=0; for(const g of ga) if(gb.has(g)) inter++;
-  return inter/Math.min(ga.size,gb.size); }
+  return inter/(ga.size+gb.size-inter);
+}
 function captureMultiplier(){ return state.unanswered>=6?2:state.unanswered>=3?1.5:1; }
-function purgeExpiredFrames(now){ const before=state.pending.length;
+// 截图帧和用户快速回复分两个队列：回复不能被新截图挤掉。
+const NOTE_TTL_MS = 10 * 60000;
+function purgeExpiredFrames(now){
+  const before=state.pending.length+state.notes.length;
   state.pending=state.pending.filter(x=>{ if(x.file && now-x.at>FRAME_TTL_MS){ try{fs.unlinkSync(path.join(DATA,x.file));}catch{} return false;} return true; });
-  return before-state.pending.length; }
+  state.notes=state.notes.filter(x=>now-x.at<=NOTE_TTL_MS);
+  return before-state.pending.length-state.notes.length; }
+function pendingItems(){ return [...state.pending, ...state.notes].sort((a,b)=>a.seq-b.seq); }
 function throttleCheck(now, text, force){
   if(force) return null;
   const dev=state.device||{}; const mode=dev.effective_mode||dev.mode||'daily';
@@ -121,6 +180,12 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       // 清理过期配对
       for (const [id, pr] of Object.entries(state.pairs)) if (pr.expires < now) delete state.pairs[id];
+      // 未登录接口，必须限流：否则任何人可以刷爆待批准列表并让 state.json 反复写盘
+      const ip = clientIp(req);
+      const hits = (pairReqs.get(ip) || []).filter(t => now - t < 10 * 60 * 1000);
+      if (hits.length >= 5) return json(res, 429, { error: 'too_many_requests', retry_after_ms: hits[0] + 600000 - now });
+      hits.push(now); pairReqs.set(ip, hits);
+      if (Object.keys(state.pairs).length >= 8) return json(res, 409, { error: 'too_many_pending', hint: '先让主人批准或等过期' });
       const request_id = crypto.randomUUID();
       const code = String(crypto.randomInt(100000, 1000000));
       state.pairs[request_id] = { code, device_name: String(body.device_name || 'Android').slice(0, 64), expires: now + 10 * 60 * 1000, approved: false, token: null };
@@ -141,19 +206,26 @@ const server = http.createServer(async (req, res) => {
       const ip = clientIp(req);
       const rec = ltFails.get(ip);
       if (rec && rec.locked_until > now) return json(res, 429, { error: 'locked', retry_after_ms: rec.locked_until - now });
+      if (ltGlobalLockedUntil > now) return json(res, 429, { error: 'locked', retry_after_ms: ltGlobalLockedUntil - now });
       if (!state.longterm) return json(res, 404, { error: 'not_set' });
       const body = await readJson(req);
-      if (!checkLongterm(String(body.code || ''))) {
-        const r = rec && rec.locked_until <= now ? { fails: 0, locked_until: 0 } : (rec || { fails: 0, locked_until: 0 });
+      if (!(await checkLongterm(String(body.code || '')))) {
+        // 原写法 rec.locked_until <= now 在 locked_until=0 时恒真，每次失败都把计数清零，
+        // 导致这个按 IP 的锁从来没真正生效过。只有“锁过期”才重置。
+        let r = rec || { fails: 0, locked_until: 0 };
+        if (r.locked_until && r.locked_until <= now) r = { fails: 0, locked_until: 0 };
         r.fails++;
         if (r.fails >= 5) { r.locked_until = now + 10 * 60 * 1000; r.fails = 0; }
         ltFails.set(ip, r);
+        ltGlobalFails++;
+        if (ltGlobalFails >= 20) { ltGlobalLockedUntil = now + 10 * 60 * 1000; ltGlobalFails = 0; }
         return json(res, 401, { error: 'bad_code' });
       }
       ltFails.delete(ip);
+      ltGlobalFails = 0;
       const token = crypto.randomBytes(32).toString('hex');
       state.tokens[crypto.createHash('sha256').update(token).digest('hex')] =
-        { device_name: String(body.device_name || 'Android').slice(0, 64), created: now, via: 'longterm' };
+        { device_name: String(body.device_name || 'Android').slice(0, 64), created: now, expires: now + TOKEN_TTL_MS, via: 'longterm' };
       save();
       return json(res, 200, { ok: true, token });
     }
@@ -162,7 +234,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const code = String(body.code || '');
       if (!validLongtermCode(code)) return json(res, 400, { error: 'weak_code', hint: '至少8位，字母+数字混合' });
-      setLongterm(code);
+      await setLongterm(code);
       return json(res, 200, { ok: true, set: true });
     }
     if (p === '/pair/longterm/status' && req.method === 'GET') {
@@ -177,7 +249,8 @@ const server = http.createServer(async (req, res) => {
         if (purgeExpiredFrames(now)) save();
         return json(res, 200, {
           pairs: Object.values(state.pairs).filter(x => x.expires > now).map(x => ({ code: x.code, device_name: x.device_name, approved: x.approved })),
-          frames: state.pending,
+          frames: pendingItems(),
+          notes: state.notes,
           device: state.device,
           events: state.events.slice(-20),
           last_reply_at: state.last_reply_at || 0,
@@ -191,7 +264,7 @@ const server = http.createServer(async (req, res) => {
         const pr = Object.values(state.pairs).find(x => x.code === String(body.code) && x.expires > now);
         if (!pr) return json(res, 404, { error: 'code not found' });
         const token = crypto.randomBytes(32).toString('hex');
-        state.tokens[crypto.createHash('sha256').update(token).digest('hex')] = { device_name: pr.device_name, created: now };
+        state.tokens[crypto.createHash('sha256').update(token).digest('hex')] = { device_name: pr.device_name, created: now, expires: now + TOKEN_TTL_MS };
         pr.approved = true; pr.token = token; pr.expires = now + 5 * 60 * 1000;
         save();
         return json(res, 200, { ok: true, device_name: pr.device_name });
@@ -200,11 +273,25 @@ const server = http.createServer(async (req, res) => {
         const body = await readJson(req);
         const text = String(body.text || '').trim().slice(0, 500);
         if (!text) return json(res, 400, { error: 'empty' });
-        const throttled = throttleCheck(now, text, !!body.force || !!body.in_reply_to);
+        // in_reply_to 必须是最近 10 分钟内真实存在、且没用过的用户回复 seq；
+        // 否则随便填一个值就能绕过全部发言节流。
+        let replyTo = null;
+        if (body.in_reply_to !== undefined && body.in_reply_to !== null) {
+          const s = Number(body.in_reply_to);
+          const hit = state.history.find(h => h.seq === s && h.type === 'user' && now - h.at < 10 * 60 * 1000);
+          if (!hit || state.used_replies.includes(s)) {
+            return json(res, 400, { error: 'bad_in_reply_to', hint: '必须是最近10分钟内未回过的用户消息 seq' });
+          }
+          replyTo = s;
+        }
+        const throttled = throttleCheck(now, text, !!body.force || replyTo !== null);
         if (throttled) return json(res, 429, { ok: false, throttled: true, ...throttled });
         const emotion = ['idle','talk','think','surprise','happy','sleep'].includes(body.emotion) ? body.emotion : 'talk';
         const ev = { seq: nextSeq(), type: 'reply', text, emotion, at: now };
-        state.events.push(ev); state.events = state.events.slice(-100); logHistory({seq:ev.seq,type:'muse',text,emotion,at:now}); state.last_reply_at = now; bumpStat(now,'replies'); if(!body.in_reply_to) state.unanswered=(state.unanswered||0)+1; save();
+        state.events.push(ev); state.events = state.events.slice(-100); logHistory({seq:ev.seq,type:'muse',text,emotion,at:now}); state.last_reply_at = now; bumpStat(now,'replies');
+        if (replyTo !== null) { state.used_replies.push(replyTo); state.used_replies = state.used_replies.slice(-200); }
+        else state.unanswered=(state.unanswered||0)+1;
+        save();
         return json(res, 200, { ok: true, seq: ev.seq });
       }
       if (p === '/admin/history' && req.method === 'GET') {
@@ -230,9 +317,10 @@ const server = http.createServer(async (req, res) => {
       if (p === '/admin/ack' && req.method === 'POST') {
         const body = await readJson(req);
         const seq = Number(body.seq);
-        const item = state.pending.find(x => x.seq === seq);
-        if (item) { try { fs.unlinkSync(path.join(DATA, item.file)); } catch {} }
+        const item = state.pending.find(x => x.seq === seq) || state.notes.find(x => x.seq === seq);
+        if (item && item.file) { try { fs.unlinkSync(path.join(DATA, item.file)); } catch {} }
         state.pending = state.pending.filter(x => x.seq !== seq);
+        state.notes = state.notes.filter(x => x.seq !== seq);
         save();
         return json(res, 200, { ok: true });
       }
@@ -244,10 +332,23 @@ const server = http.createServer(async (req, res) => {
         if (body.clear) { state.longterm = null; save(); return json(res, 200, { ok: true, set: false }); }
         const code = String(body.code || '');
         if (!validLongtermCode(code)) return json(res, 400, { error: 'weak_code', hint: '至少8位，字母+数字混合' });
-        setLongterm(code);
+        await setLongterm(code);
         return json(res, 200, { ok: true, set: true });
       }
       if (p === '/admin/revoke' && req.method === 'POST') {
+        const body = await readJson(req);
+        // 带 token 或 device_name 时只吊销这一台，不带才清空全部
+        const target = String(body.token || '');
+        const devName = String(body.device_name || '');
+        if (target || devName) {
+          let removed = 0;
+          for (const [h, rec] of Object.entries(state.tokens)) {
+            if ((target && h === crypto.createHash('sha256').update(target).digest('hex'))
+                || (devName && rec.device_name === devName)) { delete state.tokens[h]; removed++; }
+          }
+          save();
+          return json(res, 200, { ok: true, removed });
+        }
         state.tokens = {}; save();
         return json(res, 200, { ok: true });
       }
@@ -265,13 +366,13 @@ const server = http.createServer(async (req, res) => {
       fs.writeFileSync(path.join(DATA, file), buf, { mode: 0o600 });
       // 只保留最新 3 张待处理，旧的删掉
       let appName = ''; try { appName = decodeURIComponent(String(req.headers['x-app-name'] || '')); } catch {}
-      state.pending.push({ seq, file, mode: String(req.headers['x-mode'] || ''), app: String(req.headers['x-app'] || ''), app_name: appName, taken_at: Number(req.headers['x-taken-at']) || now, at: now, bytes: buf.length });
+      state.pending.push({ seq, file, mode: String(req.headers['x-mode'] || '').slice(0,128), app: String(req.headers['x-app'] || '').slice(0,128), app_name: appName.slice(0,128), taken_at: Number(req.headers['x-taken-at']) || now, at: now, bytes: buf.length });
       while (state.pending.length > 3) {
         const old = state.pending.shift();
         try { fs.unlinkSync(path.join(DATA, old.file)); } catch {}
       }
       state.last_frame_at = now; bumpStat(now,'frames'); purgeExpiredFrames(now);
-      save();
+      scheduleSave();
       return json(res, 200, { ok: true, seq });
     }
     if (p === '/events' && req.method === 'GET') {
@@ -285,7 +386,8 @@ const server = http.createServer(async (req, res) => {
       const ev = { seq: nextSeq(), type: 'user_reply', text, at: now };
       state.events.push(ev); state.events = state.events.slice(-100);
       const command = String(body.command || '').trim().slice(0, 200);
-      state.pending.push({ seq: ev.seq, file: null, kind: 'user_reply', text, command: command || undefined, at: now });
+      state.notes.push({ seq: ev.seq, file: null, kind: 'user_reply', text, command: command || undefined, at: now });
+      while (state.notes.length > 20) state.notes.shift();
       logHistory({seq:ev.seq,type:'user',text,at:now});
       if (command) logHistory({seq:ev.seq,type:'system',text:command,at:now});
       state.last_user_reply_at = now; state.unanswered = 0;
@@ -313,7 +415,13 @@ const server = http.createServer(async (req, res) => {
     }
     return json(res, 404, { error: 'not found' });
   } catch (e) {
-    return json(res, 500, { error: String(e.message || e) });
+    console.error('[muse-companion]', e && e.message);
+    return json(res, 500, { error: 'internal' });
   }
 });
-server.listen(PORT, '127.0.0.1', () => console.log('muse-companion listening on 127.0.0.1:' + PORT));
+if (require.main === module) {
+  server.listen(PORT, '127.0.0.1', () => console.log('muse-companion listening on 127.0.0.1:' + PORT));
+}
+
+// 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, SPEAK_GAP_MS, HOURLY_CAP };
