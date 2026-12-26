@@ -12,7 +12,8 @@ import android.view.View;
  */
 class IconView extends View {
     static final int CHAT = 1, HOME = 2, EYE = 3, MOON = 4, MIC = 5,
-            SEND = 6, HEART = 7, BOOK = 8, BELL = 9, PERSON = 10;
+            SEND = 6, HEART = 7, BOOK = 8, BELL = 9, PERSON = 10,
+            SMILE = 11, CLOCK = 12, MUSIC = 13, PALETTE = 14, PENCIL = 15, PLUS = 16;
 
     private int kind;
     private int color;
@@ -168,6 +169,58 @@ class IconView extends View {
                 p.quadTo(5.5f, 14.5f, 12f, 14.5f);
                 p.quadTo(18.5f, 14.5f, 19f, 20.5f);
                 canvas.drawPath(p, paint);
+                break;
+            case SMILE: // 她一直在
+                canvas.drawCircle(12f, 12f, 9f, paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(9f, 10f, 1.1f, paint);
+                canvas.drawCircle(15f, 10f, 1.1f, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                p.moveTo(8.2f, 14.2f);
+                p.quadTo(12f, 17.6f, 15.8f, 14.2f);
+                canvas.drawPath(p, paint);
+                break;
+            case CLOCK: // 聊天记录 / 时间
+                canvas.drawCircle(12f, 12f, 9f, paint);
+                canvas.drawLine(12f, 7f, 12f, 12f, paint);
+                canvas.drawLine(12f, 12f, 15.5f, 14f, paint);
+                break;
+            case MUSIC: // 她的声音
+                p.moveTo(9f, 18f);
+                p.lineTo(9f, 6f);
+                p.lineTo(17f, 4.5f);
+                p.lineTo(17f, 16.5f);
+                canvas.drawPath(p, paint);
+                canvas.drawCircle(7f, 18f, 2.2f, paint);
+                canvas.drawCircle(15f, 16.5f, 2.2f, paint);
+                break;
+            case PALETTE: // 小屋外观
+                p.moveTo(12f, 4.5f);
+                p.quadTo(20f, 4.5f, 20f, 12f);
+                p.quadTo(20f, 19.5f, 12f, 19.5f);
+                p.quadTo(4f, 19.5f, 4f, 12f);
+                p.quadTo(4f, 4.5f, 12f, 4.5f);
+                canvas.drawPath(p, paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(9f, 9f, 1.3f, paint);
+                canvas.drawCircle(15f, 9f, 1.3f, paint);
+                canvas.drawCircle(8f, 15f, 1.3f, paint);
+                canvas.drawCircle(15f, 15f, 1.3f, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                break;
+            case PENCIL: // 她的设定
+                p.moveTo(5f, 19f);
+                p.lineTo(7f, 12.5f);
+                p.lineTo(16f, 4f);
+                p.lineTo(20f, 8f);
+                p.lineTo(11.5f, 16.5f);
+                p.close();
+                canvas.drawPath(p, paint);
+                canvas.drawLine(7f, 12.5f, 11.5f, 16.5f, paint);
+                break;
+            case PLUS: // 添加
+                canvas.drawLine(12f, 5f, 12f, 19f, paint);
+                canvas.drawLine(5f, 12f, 19f, 12f, paint);
                 break;
             default:
                 canvas.drawCircle(12f, 12f, 7f, paint);
