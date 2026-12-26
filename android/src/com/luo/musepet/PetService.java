@@ -216,8 +216,8 @@ public class PetService extends AccessibilityService {
         showPet();
     }
 
-    // 小人尺寸三档：小=高64dp(默认) 中=80 大=96；窗口比小人宽12dp高16dp
-    private int petImgH() { int s = prefs.petSize(); return s == 2 ? 96 : s == 1 ? 80 : 64; }
+    // 小人尺寸三档：小=高72dp(默认) 中=88 大=104；窗口比小人宽12dp高16dp
+    private int petImgH() { int s = prefs.petSize(); return s == 2 ? 104 : s == 1 ? 88 : 72; }
     private int petImgW() { return petImgH() * 3 / 4; }
     private int petW() { return petImgW() + 12; }
     private int petH() { return petImgH() + 16; }
@@ -787,12 +787,13 @@ public class PetService extends AccessibilityService {
         double centerDeg = Math.toDegrees(Math.atan2(vy * vWeight, hx));
 
         int safeL = dp(8), safeT = dp(36), safeR = sw - dp(8), safeB = sh - dp(28);
-        int labelW = dp(64), labelH = dp(20), circleD = dp(50);
-        // 弧半径120起，装不下就逐档缩小，角度同步放大保持钮中心距约78dp
+        int labelW = dp(88), labelH = dp(26), circleD = dp(64);
+        // 弧半径160起（对齐 ui-study 的目标值），装不下就逐档缩小；
+        // 角度按目标钮中心距 96dp 反算，圆变大后仍然不挤
         double[] chosenAngles = null;
         int[][] chosenRects = null; // 每钮: circleX,circleY,labelX,labelY
-        for (int radiusDp : new int[]{120, 112, 104, 96}) {
-            double step = Math.toDegrees(2 * Math.asin(Math.min(1.0, 78.0 / (2.0 * radiusDp))));
+        for (int radiusDp : new int[]{160, 148, 136, 124, 112}) {
+            double step = Math.toDegrees(2 * Math.asin(Math.min(1.0, 96.0 / (2.0 * radiusDp))));
             double[] angles = new double[4];
             int[][] rects = new int[4][4];
             int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = 0, maxY = 0;
@@ -801,8 +802,8 @@ public class PetService extends AccessibilityService {
                 double rad = Math.toRadians(angles[i]);
                 int ccx = cx + (int) (Math.cos(rad) * dp(radiusDp));
                 int ccy = cy + (int) (Math.sin(rad) * dp(radiusDp));
-                int lx = ccx + (int) (Math.cos(rad) * dp(42)) - labelW / 2;
-                int ly = ccy + (int) (Math.sin(rad) * dp(42)) - labelH / 2;
+                int lx = ccx + (int) (Math.cos(rad) * dp(52)) - labelW / 2;
+                int ly = ccy + (int) (Math.sin(rad) * dp(52)) - labelH / 2;
                 rects[i] = new int[]{ccx - circleD / 2, ccy - circleD / 2, lx, ly};
                 minX = Math.min(minX, Math.min(rects[i][0], lx));
                 minY = Math.min(minY, Math.min(rects[i][1], ly));
@@ -861,7 +862,7 @@ public class PetService extends AccessibilityService {
             circle.setBackground(bg);
             circle.setElevation(dp(5));
             IconView icon = new IconView(this, (Integer) d[0], active ? Color.WHITE : 0xFF4A3A75);
-            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(21), dp(21));
+            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(26), dp(26));
             ilp.gravity = Gravity.CENTER;
             circle.addView(icon, ilp);
             circle.setClickable(true);
@@ -871,7 +872,7 @@ public class PetService extends AccessibilityService {
             circle.setLayoutParams(clp);
             TextView lab = new TextView(this);
             lab.setText((String) d[1]);
-            lab.setTextSize(13);
+            lab.setTextSize(15);
             lab.setIncludeFontPadding(false);
             lab.setSingleLine(true);
             lab.setGravity(Gravity.CENTER);

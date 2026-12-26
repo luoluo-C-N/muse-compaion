@@ -1620,7 +1620,16 @@ public class MainActivity extends Activity {
             JSONObject h = arr.optJSONObject(i);
             if (h == null) continue;
             String type = h.optString("type");
-            if ("system".equals(type)) continue;
+            if ("system".equals(type)) {
+                // 系统事件（切档/静音/暂停…）以前直接丢掉，现在画成一条灰色小字，
+                // 让记录读起来像一条完整的时间线，又不会抢聊天气泡的注意力。
+                if ("hers".equals(memoryFilter)) continue;
+                TextView sys = text("· " + h.optString("text") + " ·", 12, 0xFFB8A6D9, false);
+                sys.setGravity(Gravity.CENTER);
+                sys.setPadding(dp(8), dp(6), dp(8), dp(6));
+                historyList.addView(sys);
+                continue;
+            }
             boolean mine = "user".equals(type);
             if ("hers".equals(memoryFilter) && mine) continue;
             String key = h.optLong("at") + "|" + h.optString("text").hashCode();
