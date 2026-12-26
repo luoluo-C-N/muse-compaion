@@ -48,6 +48,11 @@ public class MainActivity extends Activity {
     private TextView statsLine;
     private long lastStatsFetchAt = 0;
     private ImageView stagePet;
+    // 玻璃球：全屏聊天记录时跨在抽屉上沿的小视窗，框住她现在的样子
+    private FrameLayout glassBall;
+    private ImageView glassPet;
+    private float gbDownY = 0;
+    private long gbLastTapAt = 0;
     private TextView codeView;
     private EditText longtermInput;
     private Button longtermBtn;
@@ -96,6 +101,12 @@ public class MainActivity extends Activity {
     private final List<Msg> localExtras = new ArrayList<>();
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    /** 换她的姿势时同时更新舞台与小视窗，避免两处各写一遍。 */
+    private void setPetSprite(int res) {
+        if (stagePet != null) stagePet.setImageResource(res);
+        if (glassPet != null) glassPet.setImageResource(res);
+    }
 
     private GradientDrawable rounded(int color, int radiusDp) {
         GradientDrawable d = new GradientDrawable();
@@ -394,9 +405,61 @@ public class MainActivity extends Activity {
         blp.gravity = Gravity.BOTTOM;
         page.addView(bottom, blp);
 
+        // 玻璃球：全屏记录时跨在抽屉上沿，读记录也能看见她；双击回舞台，下滑回半屏
+        glassBall = new FrameLayout(this);
+        GradientDrawable ballBg = new GradientDrawable();
+        ballBg.setShape(GradientDrawable.OVAL);
+        ballBg.setColor(0xF2FFFFFF);
+        ballBg.setStroke(dp(2), 0xFFFFC7DC);
+        glassBall.setBackground(ballBg);
+        glassBall.setElevation(dp(10));
+        glassBall.setClickable(true);
+        glassPet = new ImageView(this);
+        glassPet.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        glassPet.setImageResource(R.drawable.pet_idle);
+        FrameLayout.LayoutParams gpet = new FrameLayout.LayoutParams(dp(52), dp(52));
+        gpet.gravity = Gravity.CENTER;
+        glassBall.addView(glassPet, gpet);
+        FrameLayout.LayoutParams gball = new FrameLayout.LayoutParams(dp(72), dp(72));
+        gball.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        glassBall.setLayoutParams(gball);
+        glassBall.setVisibility(View.GONE);
+        glassBall.setOnTouchListener(this::onGlassBallTouch);
+        page.addView(glassBall);
+
         drawerState = prefs.drawerState();
         page.post(() -> setDrawerState(drawerState, false));
         return page;
+    }
+
+    /** 玻璃球手势：下滑回半屏记录，双击回舞台（参考原项目的玻璃球心智）。 */
+    private boolean onGlassBallTouch(View v, MotionEvent ev) {
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                gbDownY = ev.getRawY();
+                v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start();
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                return true;
+            case MotionEvent.ACTION_UP: {
+                v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                long at = ev.getEventTime();
+                if (ev.getRawY() - gbDownY > dp(36)) {   // 下滑：回半屏记录
+                    gbLastTapAt = 0;
+                    setDrawerState(1, true);
+                    return true;
+                }
+                if (at - gbLastTapAt < 320) {            // 双击：回舞台
+                    gbLastTapAt = 0;
+                    setDrawerState(0, true);
+                } else {
+                    gbLastTapAt = at;
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     private void setDrawerState(int state, boolean animate) {
@@ -407,12 +470,32 @@ public class MainActivity extends Activity {
         int target = state == 0 ? 0 : state == 1 ? (int) (sh * 0.42) : (int) (sh * 0.78);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) chatDrawer.getLayoutParams();
         if (target == 0) {
+            if (glassBall != null) { glassBall.animate().cancel(); glassBall.setVisibility(View.GONE); }
             chatDrawer.setVisibility(View.GONE);
             lp.height = dp(1);
             chatDrawer.setLayoutParams(lp);
             return;
         }
         chatDrawer.setVisibility(View.VISIBLE);
+        // 玻璃球只在全屏记录时出现，跨在抽屉上沿（一半露在外面）
+        if (glassBall != null) {
+            if (state == 2) {
+                int drawerTop = sh - dp(118) - target;
+                FrameLayout.LayoutParams bplp = (FrameLayout.LayoutParams) glassBall.getLayoutParams();
+                bplp.topMargin = Math.max(dp(52), drawerTop - dp(36));
+                glassBall.setLayoutParams(bplp);
+                if (glassBall.getVisibility() != View.VISIBLE) {
+                    glassBall.setVisibility(View.VISIBLE);
+                    glassBall.setAlpha(0f);
+                    glassBall.setScaleX(0.6f);
+                    glassBall.setScaleY(0.6f);
+                    glassBall.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start();
+                }
+            } else {
+                glassBall.animate().cancel();
+                glassBall.setVisibility(View.GONE);
+            }
+        }
         int from = lp.height > dp(2) ? lp.height : dp(1);
         if (!animate) {
             lp.height = target;
@@ -503,7 +586,7 @@ public class MainActivity extends Activity {
         stage.addView(ground, glp);
 
         stagePet = new ImageView(this);
-        stagePet.setImageResource(R.drawable.pet_idle);
+        setPetSprite(R.drawable.pet_idle);
         stagePet.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int sw = getResources().getDisplayMetrics().widthPixels;
         int petW = (int) (sw * 0.62);
@@ -1337,8 +1420,8 @@ public class MainActivity extends Activity {
     };
 
     private void stageReact(int sprite, String line) {
+        setPetSprite(sprite);
         if (stagePet != null) {
-            stagePet.setImageResource(sprite);
             stagePet.animate().translationY(-dp(10)).setDuration(160)
                     .withEndAction(() -> stagePet.animate().translationY(0).setDuration(240).start())
                     .start();
@@ -1352,7 +1435,7 @@ public class MainActivity extends Activity {
     private void stagePat() {
         String[] pick = PAT_LINES[(int) (Math.random() * PAT_LINES.length)];
         if (stagePet != null) {
-            stagePet.setImageResource("happy".equals(pick[0]) ? R.drawable.pet_happy : R.drawable.pet_surprise);
+            setPetSprite("happy".equals(pick[0]) ? R.drawable.pet_happy : R.drawable.pet_surprise);
             stagePet.animate().scaleX(1.08f).scaleY(1.08f).setDuration(140)
                     .withEndAction(() -> stagePet.animate().scaleX(1f).scaleY(1f).setDuration(180).start()).start();
         }
@@ -1672,10 +1755,7 @@ public class MainActivity extends Activity {
                     active ? 0xFFE56AA0 : 0xFFFFC7DC));
         }
 
-        if (stagePet != null) {
-            stagePet.setImageResource(paused || muted || night
-                    ? R.drawable.pet_sleep : R.drawable.pet_idle);
-        }
+        setPetSprite(paused || muted || night ? R.drawable.pet_sleep : R.drawable.pet_idle);
         String line;
         if (!paired) line = "先去设置页配对，我才能陪你呀";
         else if (!running) line = "无障碍还没开，我出不来…";
