@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private TextView stageLine;
     private TextView statusCapsule;
     private LinearLayout rootView;
+    private TextView themeValue, voiceValue, capValue, modelValue, noticeValue, blacklistValue;
     private LinearLayout tabBar;
     private View tabMark;
     private View stageRoot;
@@ -76,6 +77,7 @@ public class MainActivity extends Activity {
     private TextView longtermStatus;
     private final java.util.Map<Integer, Button> sizeChips = new java.util.HashMap<>();
     private LinearLayout blacklistList;
+    private TextView sizeValue;
     private LinearLayout historyList;
     private String memoryFilter = "all";
     private EditText memorySearch;
@@ -386,6 +388,7 @@ public class MainActivity extends Activity {
         } else if ("her".equals(name)) {
             refreshStatus();
             refreshIntimacy();
+            refreshHerValues();
         }
     }
 
@@ -687,20 +690,10 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         applyTheme();
 
-        String[][] deco = {
-                {"✿", "16", "24", "70", "#F7A8C4"}, {"✦", "13", "320", "90", "#B79CED"},
-                {"✿", "12", "300", "300", "#F7A8C4"}, {"✦", "14", "40", "260", "#E56AA0"},
-                {"✦", "11", "330", "200", "#E56AA0"}, {"✿", "11", "70", "150", "#F7A8C4"},
-        };
-        for (String[] d : deco) {
-            TextView t = text(d[0], Integer.parseInt(d[1]), Color.parseColor(d[4]), false);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = dp(Integer.parseInt(d[2]));
-            lp.topMargin = dp(Integer.parseInt(d[3]));
-            t.setLayoutParams(lp);
-            stage.addView(t);
-        }
+        // 背景装饰层：星点 + 花瓣（Canvas 画，按屏幕比例定位）
+        StageBackdrop deco = new StageBackdrop(this);
+        stage.addView(deco, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         statusCapsule = text("Muse · 在陪你", 13, 0xFF5B4A8A, true);
         statusCapsule.setGravity(Gravity.CENTER);
@@ -1183,6 +1176,7 @@ public class MainActivity extends Activity {
         segAll.setOnClickListener(v -> setMemoryFilter("all"));
         segHers.setOnClickListener(v -> setMemoryFilter("hers"));
         root.addView(seg);
+        root.addView(groupLabel("陪看记忆"));
         root.addView(buildMemorySwitchCard());
         root.addView(buildMemoriesCard());
         root.addView(buildMemoryCard());
@@ -1310,6 +1304,18 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void deleteMemory(long id) {
+        if (id < 0) return;
+        new Thread(() -> {
+            try {
+                JSONObject b = new JSONObject();
+                b.put("id", id);
+                Api.postJson("/memory/delete", b, prefs.token());
+                handler.post(this::refreshMemories);
+            } catch (Exception ignored) {}
+        }).start();
+    }
+
     /** 改一条记忆的正文（服务端 /memory/update），空内容不让存。 */
     private void editMemory(long id, String oldText) {
         if (id < 0) return;
@@ -1383,26 +1389,15 @@ public class MainActivity extends Activity {
             }
             row.addView(col, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView edit = text("✎", 14, 0xFF8A5FA8, true);
-            edit.setContentDescription("编辑这条记忆");
-            edit.setPadding(dp(10), dp(6), dp(2), dp(6));
-            edit.setOnClickListener(v -> editMemory(id, m.optString("text", "")));
-            row.addView(edit);
-            TextView del = text("✕", 15, 0xFFE56AA0, true);
-            del.setContentDescription("删除这条记忆");
-            del.setPadding(dp(12), dp(6), dp(2), dp(6));
-            del.setOnClickListener(v -> {
-                if (id < 0) return;
-                new Thread(() -> {
-                    try {
-                        JSONObject b = new JSONObject();
-                        b.put("id", id);
-                        Api.postJson("/memory/delete", b, prefs.token());
-                        handler.post(this::refreshMemories);
-                    } catch (Exception ignored) {}
-                }).start();
-            });
-            row.addView(del);
+            TextView more = text("⋯", 18, 0xFFB8A6D9, true);
+            more.setContentDescription("更多操作");
+            more.setPadding(dp(12), dp(2), dp(2), dp(6));
+            more.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                    .setItems(new String[]{"编辑", "删除"}, (d, which) -> {
+                        if (which == 0) editMemory(id, m.optString("text", ""));
+                        else deleteMemory(id);
+                    }).show());
+            row.addView(more);
             memoryListBox.addView(row);
             View line = new View(this);
             line.setBackground(rounded(0xFFF1EAFB, 1));
@@ -1547,10 +1542,8 @@ public class MainActivity extends Activity {
         taskList.removeAllViews();
         java.util.List<org.json.JSONObject> list = loadTasks();
         if (list.isEmpty()) {
-            ImageView boat = new ImageView(this);
-            boat.setImageResource(R.drawable.pet_sleep);
-            boat.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            LinearLayout.LayoutParams boatLp = new LinearLayout.LayoutParams(dp(110), dp(140));
+            BoatView boat = new BoatView(this);
+            LinearLayout.LayoutParams boatLp = new LinearLayout.LayoutParams(dp(150), dp(140));
             boatLp.gravity = Gravity.CENTER_HORIZONTAL;
             boatLp.topMargin = dp(48);
             boat.setLayoutParams(boatLp);
@@ -1587,7 +1580,8 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(sticker(done ? 0xFFF3EFFF : 0xFFFFFBFD, 16,
                     done ? 0xFFE7DBFF : 0xFFFFE3EF));
-            row.setPadding(dp(10), dp(8), dp(6), dp(8));
+            row.setPadding(dp(10), dp(10), dp(6), dp(10));
+            row.setMinimumHeight(dp(64));
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             rlp.topMargin = dp(8);
@@ -1756,18 +1750,10 @@ public class MainActivity extends Activity {
         card1.addView(copy, copylp);
         root.addView(card1);
 
-        LinearLayout card2 = card();
-        card2.addView(sectionTitle("收朋友的明信片"));
-        porchImport = field("", "把朋友发的口令粘到这里");
-        porchImport.setSingleLine(false);
-        card2.addView(porchImport);
-        Button imp = button("收进手账本", 0xFFB79CED, Color.WHITE);
-        imp.setOnClickListener(v -> importPostcard());
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ilp.topMargin = dp(8);
-        card2.addView(imp, ilp);
-        root.addView(card2);
+        TextView importValue = herValueText();
+        importValue.setText("粘贴口令");
+        root.addView(settingRow("收朋友的明信片", "把朋友发的口令粘进来，收进手账本", importValue,
+                () -> showCardDialog("收朋友的明信片", buildImportCard())));
 
         LinearLayout card3 = card();
         card3.addView(sectionTitle("明信片手账本"));
@@ -1780,6 +1766,21 @@ public class MainActivity extends Activity {
         root.addView(card3);
         renderPostcards();
         return scroll;
+    }
+
+    private View buildImportCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("收朋友的明信片"));
+        porchImport = field("", "把朋友发的口令粘到这里");
+        porchImport.setSingleLine(false);
+        card.addView(porchImport);
+        Button imp = button("收进手账本", 0xFFB79CED, Color.WHITE);
+        imp.setOnClickListener(v -> importPostcard());
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ilp.topMargin = dp(8);
+        card.addView(imp, ilp);
+        return card;
     }
 
     private EditText field(String value, String hint) {
@@ -2042,18 +2043,37 @@ public class MainActivity extends Activity {
         root.addView(groupLabel("连接与权限"));
         root.addView(buildStatusCard());
         root.addView(buildPermissionCard());
-        root.addView(buildAssistantCard());
         root.addView(groupLabel("陪伴"));
         root.addView(buildModeCard());
-        root.addView(buildHourlyCapCard());
-        root.addView(buildProjectionCard());
+        capValue = herValueText();
+        root.addView(settingRow("每小时最多说几句", "跟着档位，或者自己定", capValue,
+                () -> { showCardDialog("每小时最多说几句", buildHourlyCapCard()); refreshHerValues(); }));
         root.addView(groupLabel("她"));
-        root.addView(buildModelCard());
-        root.addView(buildVoiceCard());
-        root.addView(buildThemeCard());
-        root.addView(buildNoticeCard());
-        root.addView(buildBlacklistCard());
-        TextView footer = text("Muse 小宠物 v3.5 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
+        modelValue = herValueText();
+        root.addView(settingRow("她的模型（Live2D）", "模型包位", modelValue,
+                () -> { showCardDialog("她的模型（Live2D）", buildModelCard()); refreshHerValues(); }));
+        voiceValue = herValueText();
+        root.addView(settingRow("她的声音", "手机自带 / 在线 TTS", voiceValue,
+                () -> { showCardDialog("她的声音", buildVoiceCard()); refreshHerValues(); }));
+        themeValue = herValueText();
+        root.addView(settingRow("小屋外观", "配色 / 背景图", themeValue,
+                () -> { showCardDialog("小屋外观", buildThemeCard()); refreshHerValues(); }));
+        noticeValue = herValueText();
+        root.addView(settingRow("通知留意", "默认关，逐 App 不看 / 只提醒 / 看内容", noticeValue,
+                () -> { showCardDialog("通知留意", buildNoticeCard()); refreshHerValues(); }));
+        blacklistValue = herValueText();
+        root.addView(settingRow("不看这些应用", "银行/支付默认不看，可自己加", blacklistValue,
+                () -> { showCardDialog("不看这些应用", buildBlacklistCard()); refreshHerValues(); }));
+        TextView assistValue = herValueText();
+        assistValue.setText("去设置");
+        root.addView(settingRow("系统数字助理", "用助理手势唤起小屋", assistValue,
+                () -> showCardDialog("系统数字助理", buildAssistantCard())));
+        TextView projValue = herValueText();
+        projValue.setText("实验");
+        root.addView(settingRow("录屏备用采集", "无障碍截图不可用时", projValue,
+                () -> showCardDialog("录屏备用采集", buildProjectionCard())));
+        refreshHerValues();
+        TextView footer = text("Muse 小宠物 v3.6 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
@@ -2064,21 +2084,29 @@ public class MainActivity extends Activity {
     private View buildPermissionCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("连接与权限"));
-        Button pairBtn = button("① 和 Muse 配对", 0xFFB79CED, Color.WHITE);
-        pairBtn.setOnClickListener(v -> startPairing());
-        card.addView(pairBtn);
+        card.addView(settingRow("长期配对码", "换手机 / 重装时用它回来", herValueText(),
+                () -> showLongtermDialog()));
+        sizeValue = herValueText();
+        card.addView(settingRow("悬浮小人大小", "小 / 中 / 大", sizeValue,
+                () -> showSizeDialog()));
         codeView = text("", 19, 0xFFE56AA0, true);
         codeView.setGravity(Gravity.CENTER);
         codeView.setPadding(0, dp(10), 0, 0);
         codeView.setVisibility(View.GONE);
         card.addView(codeView);
-        // 长期配对码：给她留一把长期钥匙
-        TextView ltTitle = text("🔑 长期配对码", 14, 0xFF4A3A75, true);
-        ltTitle.setPadding(0, dp(14), 0, 0);
-        card.addView(ltTitle);
-        longtermStatus = text("给她留一把长期钥匙，换手机/重装输入就能回来，不用再反复配对。", 12, 0xFF9A86C8, false);
-        longtermStatus.setPadding(0, dp(4), 0, 0);
-        card.addView(longtermStatus);
+        TextView hint = text("在无障碍列表里找到「Muse 小宠物（只读陪看）」并开启。若提示“受限设置”，先到 设置→应用→Muse 小宠物→右上角菜单→允许受限设置，再回来开启。小宠物容易消失的话，再打开自启动和后台运行，并在最近任务里锁定它。", 12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(10), 0, 0);
+        card.addView(hint);
+        refreshSizeValue();
+        return card;
+    }
+
+    private void showLongtermDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        longtermStatus = text("", 12, 0xFF9A86C8, false);
+        box.addView(longtermStatus);
         longtermInput = new EditText(this);
         longtermInput.setHint("至少8位，字母+数字混合");
         longtermInput.setTextSize(14);
@@ -2086,20 +2114,23 @@ public class MainActivity extends Activity {
         longtermInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         longtermInput.setBackground(sticker(0xFFFFFBFD, 18, 0xFFFFC7DC));
         longtermInput.setPadding(dp(14), dp(10), dp(14), dp(10));
-        LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ltLp.topMargin = dp(8);
-        longtermInput.setLayoutParams(ltLp);
-        card.addView(longtermInput);
+        box.addView(longtermInput);
         longtermBtn = button("留一把长期钥匙", 0xFFB79CED, Color.WHITE);
         longtermBtn.setOnClickListener(v -> longtermAction());
-        card.addView(longtermBtn);
-        // 小人大小三档
-        TextView sizeTitle = text("🎀 悬浮小人大小", 14, 0xFF4A3A75, true);
-        sizeTitle.setPadding(0, dp(14), 0, 0);
-        card.addView(sizeTitle);
-        LinearLayout sizeRow = new LinearLayout(this);
-        sizeRow.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(longtermBtn);
+        updateLongtermUi();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("长期配对码")
+                .setView(box)
+                .setPositiveButton("好", null)
+                .show();
+    }
+
+    private void showSizeDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        sizeChips.clear();
         String[] sizeNames = {"小", "中", "大"};
         for (int i = 0; i < 3; i++) {
             final int idx = i;
@@ -2109,7 +2140,6 @@ public class MainActivity extends Activity {
             b.setMinHeight(dp(38));
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            blp.topMargin = dp(8);
             if (i > 0) blp.leftMargin = dp(8);
             b.setLayoutParams(blp);
             b.setOnClickListener(v -> {
@@ -2119,56 +2149,38 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "小人变" + sizeNames[idx] + "啦", Toast.LENGTH_SHORT).show();
             });
             sizeChips.put(i, b);
-            sizeRow.addView(b);
+            box.addView(b);
         }
-        card.addView(sizeRow);
         refreshSizeChips();
-        updateLongtermUi();
-        Button a11yBtn = button("② 打开系统无障碍设置", 0xFFFFC7DC, 0xFF7A3B5E);
-        a11yBtn.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            } catch (Exception e) {
-                Toast.makeText(this, "打不开设置，请手动去 设置→无障碍", Toast.LENGTH_LONG).show();
-            }
-        });
-        card.addView(a11yBtn);
-        Button batteryBtn = button("③ 加入电池白名单（防消失）", 0xFFEDE7FB, 0xFF6B5B95);
-        batteryBtn.setOnClickListener(v -> requestBatteryWhitelist());
-        card.addView(batteryBtn);
-        TextView hint = text("在无障碍列表里找到「Muse 小宠物（只读陪看）」并开启。若提示“受限设置”，先到 设置→应用→Muse 小宠物→右上角菜单→允许受限设置，再回来开启。小宠物容易消失的话，再打开自启动和后台运行，并在最近任务里锁定它。", 12, 0xFF9A86C8, false);
-        hint.setPadding(0, dp(10), 0, 0);
-        card.addView(hint);
-        return card;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("悬浮小人大小")
+                .setView(box)
+                .setPositiveButton("好", null)
+                .show();
+    }
+
+    private void refreshSizeValue() {
+        if (sizeValue == null) return;
+        int s = prefs.petSize();
+        sizeValue.setText(s == 2 ? "大" : s == 1 ? "中" : "小");
     }
 
     /** 状态贴纸卡：一排小卡，可点跳转对应设置。 */
     private View buildStatusCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("她一直在这"));
-        String[][] chips = {
-                {"pair", "💜 配对"}, {"a11y", "👁 无障碍"}, {"battery", "🔋 电池白名单"},
-                {"mode", "🎀 档位"}, {"watch", "🌸 陪看"}, {"mute", "🌙 安静"},
+        String[][] rows = {
+                {"pair", "和 Muse 配对", "配对后她才能陪你看屏"},
+                {"a11y", "无障碍", "开着她才能看见画面"},
+                {"battery", "电池白名单", "防止系统把她杀掉"},
+                {"watch", "陪看", "陪看中 / 已暂停"},
+                {"mute", "安静", "安静一小时"},
         };
-        for (int row = 0; row < 2; row++) {
-            LinearLayout r = new LinearLayout(this);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            for (int col = 0; col < 3; col++) {
-                String[] c = chips[row * 3 + col];
-                TextView chip = text(c[1], 12, 0xFF6B5B95, false);
-                chip.setGravity(Gravity.CENTER);
-                chip.setBackground(sticker(0xFFFFF3F7, 14, 0xFFFFE3EF));
-                chip.setPadding(dp(4), dp(8), dp(4), dp(8));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lp.topMargin = dp(8);
-                if (col > 0) lp.leftMargin = dp(8);
-                chip.setLayoutParams(lp);
-                chip.setOnClickListener(v -> onStatusChip(c[0]));
-                statusChips.put(c[0], chip);
-                r.addView(chip);
-            }
-            card.addView(r);
+        for (String[] r : rows) {
+            TextView value = text("", 13, 0xFF9A86C8, false);
+            value.setPadding(dp(8), 0, dp(2), 0);
+            statusChips.put(r[0], value);
+            card.addView(settingRow(r[1], r[2], value, () -> onStatusChip(r[0])));
         }
         statsLine = text("观测记录加载中…", 12, 0xFF9A86C8, false);
         statsLine.setPadding(0, dp(10), 0, 0);
@@ -3057,6 +3069,57 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    /** 把一个卡片塞进弹窗里看/改（列表行点开它）。 */
+    private void showCardDialog(String title, View content) {
+        ScrollView sv = new ScrollView(this);
+        sv.addView(content);
+        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(sv)
+                .setPositiveButton("好", null)
+                .create();
+        dlg.setOnDismissListener(d -> { refreshHerValues(); refreshStatus(); });
+        dlg.show();
+    }
+
+    private TextView herValueText() {
+        TextView t = text("", 13, 0xFF9A86C8, false);
+        t.setPadding(dp(8), 0, dp(2), 0);
+        return t;
+    }
+
+    private static String themeName(String key) {
+        if ("mint".equals(key)) return "薄荷";
+        if ("lilac".equals(key)) return "樱紫";
+        return "奶油粉";
+    }
+
+    private static String capText(int cap) {
+        if (cap < 0) return "跟随档位";
+        if (cap == 0) return "不限";
+        return cap + " 句";
+    }
+
+    private void refreshHerValues() {
+        if (themeValue != null) themeValue.setText(themeName(prefs.themeKey()));
+        if (voiceValue != null) {
+            voiceValue.setText(!prefs.ttsEnabled() ? "关"
+                    : ("online".equals(prefs.ttsMode()) ? "在线 TTS" : "手机自带"));
+        }
+        if (capValue != null) capValue.setText(capText(prefs.hourlyCap()));
+        if (modelValue != null) modelValue.setText(Live2DPack.describe(Live2DPack.check(live2dPackDir())));
+        if (noticeValue != null) noticeValue.setText(prefs.noticeEnabled() ? "开" : "关");
+        if (blacklistValue != null) blacklistValue.setText((Prefs.DEFAULT_BLACKLIST.size() + extraBlacklistCount()) + " 个");
+    }
+
+    private int extraBlacklistCount() {
+        String extra = prefs.extraBlacklist();
+        if (extra == null || extra.trim().isEmpty()) return 0;
+        int n = 0;
+        for (String p : extra.split("[,\\s]+")) if (!p.trim().isEmpty()) n++;
+        return n;
+    }
+
     private View buildBlacklistCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("不看这些应用"));
@@ -3239,12 +3302,10 @@ public class MainActivity extends Activity {
     };
 
     private void setChip(String key, String label, boolean ok) {
-        TextView chip = statusChips.get(key);
-        if (chip == null) return;
-        chip.setText(label);
-        chip.setTextColor(ok ? 0xFF5B4A8A : 0xFFB8A6D9);
-        chip.setBackground(sticker(ok ? 0xFFE7DBFF : 0xFFFFF3F7, 14,
-                ok ? 0xFFB79CED : 0xFFFFE3EF));
+        TextView value = statusChips.get(key);
+        if (value == null) return;
+        value.setText(label);
+        value.setTextColor(ok ? 0xFF5B4A8A : 0xFFB8A6D9);
     }
 
     private void refreshStatus() {
@@ -3257,13 +3318,13 @@ public class MainActivity extends Activity {
         boolean muted = System.currentTimeMillis() < prefs.mutedUntil();
         boolean night = prefs.isNightQuietNow();
 
-        setChip("pair", paired ? "💜 已配对" : "💜 未配对·点我", paired);
-        setChip("a11y", running ? "👁 无障碍开" : "👁 无障碍关·点我", running);
-        setChip("battery", whitelisted ? "🔋 白名单✓" : "🔋 白名单·点我", whitelisted);
+        setChip("pair", paired ? "已配对" : "未配对", paired);
+        setChip("a11y", running ? "已开启" : "未开启", running);
+        setChip("battery", whitelisted ? "已加入" : "未加入", whitelisted);
         setChip("mode", "🎀 " + modeShort(prefs.mode()) + "档", true);
-        setChip("watch", paused ? "⏸ 已暂停·点我" : "🌸 陪看中", !paused);
+        setChip("watch", paused ? "已暂停" : "陪看中", !paused);
         long muteLeft = prefs.mutedUntil() - System.currentTimeMillis();
-        setChip("mute", muted ? "🌙 静音" + (muteLeft / 60000 + 1) + "分" : "🌙 没静音", !muted);
+        setChip("mute", muted ? "静音" + (muteLeft / 60000 + 1) + "分" : "没静音", !muted);
 
         for (java.util.Map.Entry<String, TextView> e : modeMarks.entrySet()) {
             e.getValue().setText(e.getKey().equals(prefs.mode()) ? "✓" : "");
@@ -3280,13 +3341,18 @@ public class MainActivity extends Activity {
         else line = "邪王真眼盯着你呢，回到桌面我陪你";
         stageLine.setText(line);
         if (statusCapsule != null) {
-            statusCapsule.setText(!paired ? "Muse · 等你配对"
-                    : !running ? "Muse · 出不来"
-                    : paused ? "Muse · 休息中"
-                    : muted ? "Muse · 安静中"
-                    : night ? "Muse · 小声陪你"
-                    : prefs.recordOnly() ? "Muse · 只记不说"
-                    : "Muse · 在陪你");
+            String status = !paired ? "等你配对"
+                    : !running ? "出不来"
+                    : paused ? "休息中"
+                    : muted ? "安静中"
+                    : night ? "小声陪你"
+                    : prefs.recordOnly() ? "只记不说"
+                    : "在陪你";
+            // 参考实现：名字深色、状态灰色（用 Span 分别上色）
+            android.text.SpannableString ss = new android.text.SpannableString("Muse · " + status);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF4A3A75), 0, 4, 0);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF9A86C8), 4, ss.length(), 0);
+            statusCapsule.setText(ss);
         }
         if (greetingLine != null) greetingLine.setText(greetingText());
 
@@ -3336,6 +3402,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSizeChips() {
+        refreshSizeValue();
         for (java.util.Map.Entry<Integer, Button> e : sizeChips.entrySet()) {
             boolean sel = prefs.petSize() == e.getKey();
             e.getValue().setBackground(sticker(sel ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
@@ -3348,7 +3415,7 @@ public class MainActivity extends Activity {
         boolean paired = !prefs.token().isEmpty();
         longtermBtn.setText(paired ? "留一把 / 换一把长期钥匙" : "用长期钥匙回来");
         if (!paired) {
-            longtermStatus.setText("已经留过钥匙的话，输入长期配对码就能直接回来；还没留过，先用上面的临时码配对再留。");
+            longtermStatus.setText("已经留过钥匙的话，输入长期配对码就能直接回来；还没留过，先点上面「和 Muse 配对」再留。");
             return;
         }
         new Thread(() -> {
