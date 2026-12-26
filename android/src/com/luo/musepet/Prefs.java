@@ -41,6 +41,10 @@ public class Prefs {
     public boolean memoryEnabled() { return sp.getBoolean("memory_enabled", false); }
     public void setMemoryEnabled(boolean v) { sp.edit().putBoolean("memory_enabled", v).apply(); }
 
+    // ---- 让她出声（系统 TTS，本机合成，不联网）----
+    public boolean ttsEnabled() { return sp.getBoolean("tts_enabled", false); }
+    public void setTtsEnabled(boolean v) { sp.edit().putBoolean("tts_enabled", v).apply(); }
+
     public boolean nightQuiet() { return sp.getBoolean("night_quiet", true); }
     public void setNightQuiet(boolean v) { sp.edit().putBoolean("night_quiet", v).apply(); }
 
@@ -78,6 +82,16 @@ public class Prefs {
     /** 最近来过通知的 App（只有包名与显示名，不含任何内容），给设置页挑选用。 */
     public String noticeSeen() { return sp.getString("notice_seen", "[]"); }
     public void setNoticeSeen(String v) { sp.edit().putString("notice_seen", v).apply(); }
+
+    // ---- 门廊：外出名片与明信片手账（都只存在本机）----
+    public String cardName() { return sp.getString("card_name", "Muse"); }
+    public void setCardName(String v) { sp.edit().putString("card_name", v).apply(); }
+    public String cardLine() { return sp.getString("card_line", "陪你看屏幕的那只"); }
+    public void setCardLine(String v) { sp.edit().putString("card_line", v).apply(); }
+    public String cardTags() { return sp.getString("card_tags", ""); }
+    public void setCardTags(String v) { sp.edit().putString("card_tags", v).apply(); }
+    public String postcardsJson() { return sp.getString("postcards", "[]"); }
+    public void setPostcardsJson(String v) { sp.edit().putString("postcards", v).apply(); }
 
     public String tasksJson() { return sp.getString("tasks", "[]"); }
     public void setTasksJson(String v) { sp.edit().putString("tasks", v).apply(); }
