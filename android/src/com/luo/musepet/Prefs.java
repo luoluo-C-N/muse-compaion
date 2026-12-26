@@ -45,6 +45,18 @@ public class Prefs {
     public boolean ttsEnabled() { return sp.getBoolean("tts_enabled", false); }
     public void setTtsEnabled(boolean v) { sp.edit().putBoolean("tts_enabled", v).apply(); }
 
+    // ---- 在线 TTS（OpenAI 兼容 /v1/audio/speech），默认用系统自带 ----
+    public String ttsMode() { return sp.getString("tts_mode", "system"); }
+    public void setTtsMode(String v) { sp.edit().putString("tts_mode", v).apply(); }
+    public String ttsEndpoint() { return sp.getString("tts_endpoint", ""); }
+    public void setTtsEndpoint(String v) { sp.edit().putString("tts_endpoint", v).apply(); }
+    public String ttsKey() { return sp.getString("tts_key", ""); }
+    public void setTtsKey(String v) { sp.edit().putString("tts_key", v).apply(); }
+    public String ttsModel() { return sp.getString("tts_model", "tts-1"); }
+    public void setTtsModel(String v) { sp.edit().putString("tts_model", v).apply(); }
+    public String ttsVoice() { return sp.getString("tts_voice", "alloy"); }
+    public void setTtsVoice(String v) { sp.edit().putString("tts_voice", v).apply(); }
+
     /** 小屋外观：pink（默认）/ mint / lilac。 */
     public String themeKey() { return sp.getString("theme_key", "pink"); }
     public void setThemeKey(String v) { sp.edit().putString("theme_key", v).apply(); }

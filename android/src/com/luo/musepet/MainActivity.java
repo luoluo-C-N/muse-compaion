@@ -2027,8 +2027,9 @@ public class MainActivity extends Activity {
     private View buildVoiceCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("让她出声"));
-        TextView hint = text("用手机自带的语音把她的话念出来。本机合成、不联网、不发给任何服务；"
-                + "夜里安静、静音和暂停时会自动闭嘴。", 12, 0xFF9A86C8, false);
+        TextView hint = text("打开后，Muse 的话会念出来。可选手机自带（本机合成、不联网）或在线 TTS"
+                + "（把她说的话发给下面填的服务，需要你自己有 Key）。暂停、静音、夜间安静时自动闭嘴。",
+                12, 0xFF9A86C8, false);
         hint.setPadding(0, dp(4), 0, dp(6));
         card.addView(hint);
         Switch sw = museSwitch();
@@ -2041,6 +2042,85 @@ public class MainActivity extends Activity {
             Toast.makeText(this, checked ? "好，以后我说话会念给你听" : "好，我安静打字", Toast.LENGTH_SHORT).show();
         });
         card.addView(sw);
+
+        // 音源：手机自带 / 在线 TTS
+        final String[] modes = {"system", "online"};
+        final String[] names = {"手机自带", "在线 TTS"};
+        final Button[] chips = new Button[2];
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(8);
+        row.setLayoutParams(rlp);
+
+        final LinearLayout onlineBox = new LinearLayout(this);
+        onlineBox.setOrientation(LinearLayout.VERTICAL);
+
+        final EditText ep = field(prefs.ttsEndpoint(), "接口地址，如 https://api.openai.com/v1/audio/speech");
+        final EditText key = field(prefs.ttsKey(), "API Key");
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final EditText model = field(prefs.ttsModel(), "模型，如 tts-1");
+        final EditText voice = field(prefs.ttsVoice(), "音色，如 alloy");
+        onlineBox.addView(ep);
+        onlineBox.addView(key);
+        onlineBox.addView(model);
+        onlineBox.addView(voice);
+        Button save = button("保存在线配置", 0xFFB79CED, Color.WHITE);
+        save.setOnClickListener(v -> {
+            prefs.setTtsEndpoint(ep.getText().toString().trim());
+            prefs.setTtsKey(key.getText().toString().trim());
+            prefs.setTtsModel(model.getText().toString().trim());
+            prefs.setTtsVoice(voice.getText().toString().trim());
+            Toast.makeText(this, "在线 TTS 配置存好了", Toast.LENGTH_SHORT).show();
+        });
+        onlineBox.addView(save);
+        Button test = button("试听一句", 0xFFFFF3F7, 0xFF6B5B95);
+        test.setOnClickListener(v -> {
+            prefs.setTtsEndpoint(ep.getText().toString().trim());
+            prefs.setTtsKey(key.getText().toString().trim());
+            prefs.setTtsModel(model.getText().toString().trim());
+            prefs.setTtsVoice(voice.getText().toString().trim());
+            if (prefs.ttsEndpoint().isEmpty()) {
+                Toast.makeText(this, "先填接口地址", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            PetService.previewSpeak("你好呀，我是 Muse，这样念好听吗？");
+            Toast.makeText(this, "试听中…（服务没开时不会出声）", Toast.LENGTH_SHORT).show();
+        });
+        onlineBox.addView(test);
+        TextView note = text("在线 TTS 会把她说的话发给上面这个服务。Key 只存在这台手机。",
+                11, 0xFFB8A6D9, false);
+        note.setPadding(0, dp(8), 0, 0);
+        onlineBox.addView(note);
+        card.addView(onlineBox);
+
+        Runnable syncMode = () -> {
+            String cur = prefs.ttsMode();
+            for (int i = 0; i < 2; i++) {
+                boolean active = modes[i].equals(cur);
+                chips[i].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+                chips[i].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+            }
+            onlineBox.setVisibility("online".equals(cur) ? View.VISIBLE : View.GONE);
+        };
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            Button chip = button(names[i], 0xFFFFF3F7, 0xFF6B5B95);
+            chip.setTextSize(13);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                prefs.setTtsMode(modes[idx]);
+                syncMode.run();
+            });
+            chips[i] = chip;
+            row.addView(chip);
+        }
+        card.addView(row);
+        syncMode.run();
         return card;
     }
 
