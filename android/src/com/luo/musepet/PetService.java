@@ -80,6 +80,10 @@ public class PetService extends AccessibilityService {
     private volatile int uploadFailures = 0;
     private volatile int pollFailures = 0;
     private volatile double captureMultiplier = 1.0; // 没人接话时服务端下发放慢倍率
+    /** 当前是否在打字（输入法窗口可见）。服务端据此在安静/日常档做到“忙时等她”。 */
+    private static volatile boolean busyNow = false;
+    private boolean lastBusyPosted = false;
+    static boolean isBusy() { return busyNow; }
     private long lastStatePostAt = 0;
     private WindowManager.LayoutParams bubbleParams;
     private boolean loopsStarted = false;
@@ -1442,7 +1446,14 @@ public class PetService extends AccessibilityService {
             try { ensurePetVisible(); updatePetState(); } catch (Exception ignored) {}
             // 每分钟上报一次状态，让 Muse 知道小宠物还活着
             long now = System.currentTimeMillis();
-            if (now - lastStatePostAt > 60_000) {
+            // 忙（正在打字）状态一变就立刻上报：服务端据此决定要不要等她打完再说话
+            boolean busy = isKeyboardVisible();
+            busyNow = busy;
+            if (busy != lastBusyPosted) {
+                lastBusyPosted = busy;
+                lastStatePostAt = now;
+                Api.postState(prefs, true);
+            } else if (now - lastStatePostAt > 60_000) {
                 lastStatePostAt = now;
                 Api.postState(prefs, true);
             }
@@ -1458,7 +1469,8 @@ public class PetService extends AccessibilityService {
         if (token.isEmpty()) return;
         try {
             JSONObject res = Api.getJson("/events?since=" + prefs.lastSeq(), token);
-            captureMultiplier = Math.max(1.0, Math.min(2.0, res.optDouble("capture_multiplier", 1.0)));
+            // 0.8~2：小于 1 表示看得更勤（服务端在她等主人接话时下发）
+            captureMultiplier = Math.max(0.8, Math.min(2.0, res.optDouble("capture_multiplier", 1.0)));
             online = true;
             JSONArray events = res.optJSONArray("events");
             pollFailures = 0;
