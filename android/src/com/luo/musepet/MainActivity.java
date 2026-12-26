@@ -1918,6 +1918,17 @@ public class MainActivity extends Activity {
                 TextView time = text(relativeTime(at), 10, 0xFFB8A6D9, false);
                 col.addView(time);
             }
+            // 内容指纹：收的人可以核对没被改过（SHA-256 前 10 位）
+            try {
+                java.util.List<String> tl = new java.util.ArrayList<>();
+                if (tags != null) for (int j = 0; j < tags.length(); j++) tl.add(tags.optString(j));
+                Postcard pc = Postcard.of(o.optString("name", ""), o.optString("line", ""), tl, at);
+                if (pc != null) {
+                    TextView fp = text("指纹 " + pc.fingerprint(), 10, 0xFFB8A6D9, false);
+                    fp.setPadding(0, dp(2), 0, 0);
+                    col.addView(fp);
+                }
+            } catch (Exception ignored) {}
             row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             final String who = o.optString("name", "");
             TextView block = text("🚫", 13, 0xFFB8A6D9, true);
