@@ -1,17 +1,3 @@
-# 密钥与个人数据
-.env
-*.keystore
-data/
-state.json
-*.log
-*.pid
 
-# 构建产物与工具链
-toolchain/
-android/build/
-*.apk
-*.idsig
 
-# 二进制素材（本地保留，不随仓库）
-android/res/drawable-nodpi/*.png
-assets/
+# Live2D 瑙掕壊璧勬簮锛堢増鏉冨彈闄愶紝鏈湴淇濈暀锛塦nlive2d/packs/
