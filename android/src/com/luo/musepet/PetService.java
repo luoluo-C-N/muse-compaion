@@ -280,15 +280,9 @@ public class PetService extends AccessibilityService {
         PetService s = instance;
         if (s == null || s.prefs == null) return false;
         try {
-            if (s.prefs.paused()) return false;
-            if (System.currentTimeMillis() < s.prefs.mutedUntil()) return false;
-            KeyguardManager km = (KeyguardManager) s.getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) return false;
-            if (s.isKeyboardVisible()) return false;
-            if (s.hasSensitiveNode()) return false;
             String pkg = s.foregroundPkg;
-            if (pkg == null || pkg.isEmpty() || s.prefs.isBlacklisted(pkg) || s.isSystemUi(pkg)) return false;
-            return true;
+            return SensitivityGate.allowed(s.prefs.paused(), s.mutedNow(), s.keyguardLocked(),
+                    pkg, s.isBlacklistedPkg(pkg), s.isKeyboardVisible(), s.hasSensitiveNode());
         } catch (Exception e) { return false; }
     }
     static String projectionPkg() {
@@ -1584,15 +1578,10 @@ public class PetService extends AccessibilityService {
     private void maybeCapture() {
         if (System.currentTimeMillis() < uploadBackoffUntil) return;
         if (prefs.token().isEmpty()) return;
-        if (prefs.paused()) return;
-        if (System.currentTimeMillis() < prefs.mutedUntil()) return;
-        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-        if (km != null && km.isKeyguardLocked()) return;
         String pkg = foregroundPkg;
-        if (pkg == null || pkg.isEmpty() || prefs.isBlacklisted(pkg)) return;
-        if (isSystemUi(pkg)) return;      // 系统界面不看
-        if (isKeyboardVisible()) return;  // 键盘弹出=正在打字，不看不打扰
-        if (hasSensitiveNode()) return;   // 密码框/卡号/身份证/验证码不看
+        // 门槛统一问 SensitivityGate：暂停/免打扰/锁屏、黑名单/系统页/打字/密码框，任一不过就不看
+        if (!SensitivityGate.allowed(prefs.paused(), mutedNow(), keyguardLocked(),
+                pkg, isBlacklistedPkg(pkg), isKeyboardVisible(), hasSensitiveNode())) return;
 
         takeScreenshot(Display.DEFAULT_DISPLAY, bg, new TakeScreenshotCallback() {
             @Override
@@ -1624,24 +1613,27 @@ public class PetService extends AccessibilityService {
     /** 截图异步落地前的复核：页面还是那个页面、没锁屏、没有敏感内容，才算安全。 */
     private boolean stillSafeToKeep(String expectedPkg) {
         try {
-            if (prefs.paused()) return false;
-            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) return false;
             String now = foregroundPkg;
-            if (now == null || now.isEmpty() || !now.equals(expectedPkg)) return false;
-            if (prefs.isBlacklisted(now) || isSystemUi(now)) return false;
-            if (hasSensitiveNode()) return false;
-            return true;
+            return SensitivityGate.stillSame(expectedPkg, now,
+                    prefs.paused(), mutedNow(), keyguardLocked(),
+                    isBlacklistedPkg(now), isKeyboardVisible(), hasSensitiveNode());
         } catch (Exception e) {
             return false;
         }
     }
 
-    private boolean isSystemUi(String pkg) {
-        return pkg.startsWith("com.android.systemui")
-                || pkg.equals("com.android.settings")
-                || pkg.contains("packageinstaller")
-                || pkg.contains("permissioncontroller");
+    /** 免打扰是否还在生效。 */
+    private boolean mutedNow() { return System.currentTimeMillis() < prefs.mutedUntil(); }
+
+    /** 锁屏时一眼都不看。 */
+    private boolean keyguardLocked() {
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isKeyguardLocked();
+    }
+
+    /** 用户把这一页拉黑了。 */
+    private boolean isBlacklistedPkg(String pkg) {
+        return pkg != null && !pkg.isEmpty() && prefs.isBlacklisted(pkg);
     }
 
     private boolean isKeyboardVisible() {

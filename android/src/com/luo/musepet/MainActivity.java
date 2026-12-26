@@ -485,7 +485,7 @@ public class MainActivity extends Activity {
         chatDrawer = new LinearLayout(this);
         chatDrawer.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable drawerBg = new GradientDrawable();
-        drawerBg.setColor(pal.card);
+        drawerBg.setColor(pal.cardGlass(pal.pageBottom));   // 抽屉要透出舞台背景，只有这种浮层用玻璃色
         drawerBg.setCornerRadii(new float[]{
                 dp(Dimens.CHAT_DRAWER_RX), dp(Dimens.CHAT_DRAWER_RX),
                 dp(Dimens.CHAT_DRAWER_RX), dp(Dimens.CHAT_DRAWER_RX), 0, 0, 0, 0});
@@ -645,7 +645,7 @@ public class MainActivity extends Activity {
         glassBall = new FrameLayout(this);
         GradientDrawable ballBg = new GradientDrawable();
         ballBg.setShape(GradientDrawable.OVAL);
-        ballBg.setColor(pal.card);
+        ballBg.setColor(pal.cardGlass(pal.pageTop));        // 玻璃球浮在聊天记录上，保留一点透感
         ballBg.setStroke(dp(Dimens.GLASS_BALL_STROKE), pal.rule);
         glassBall.setBackground(ballBg);
         glassBall.setElevation(dp(10));
