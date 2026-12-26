@@ -71,6 +71,10 @@ public class MainActivity extends Activity {
     private LinearLayout blacklistList;
     private LinearLayout historyList;
     private String memoryFilter = "all";
+    private EditText memorySearch;
+    private String memoryQuery = "";
+    private org.json.JSONArray lastMemories;
+    private float drawerDragY = 0;
     private org.json.JSONArray lastHistoryArr;
     private TextView segAll, segHers;
     private Runnable stageRestore;
@@ -308,6 +312,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(44), dp(5));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         handle.setLayoutParams(hlp);
+        handle.setOnTouchListener(this::onDrawerHandleTouch);
         chatDrawer.addView(handle);
         LinearLayout drawerHead = new LinearLayout(this);
         drawerHead.setOrientation(LinearLayout.HORIZONTAL);
@@ -474,6 +479,24 @@ public class MainActivity extends Activity {
                 }
                 return true;
             }
+        }
+        return false;
+    }
+
+    /** 抽屉把手：上拖展开一档、下拖收起一档（0 舞台 / 1 半屏 / 2 全屏）。 */
+    private boolean onDrawerHandleTouch(View v, MotionEvent ev) {
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                drawerDragY = ev.getRawY();
+                return true;
+            case MotionEvent.ACTION_UP: {
+                float dy = ev.getRawY() - drawerDragY;
+                if (dy < -dp(24)) setDrawerState(Math.min(2, drawerState + 1), true);
+                else if (dy > dp(24)) setDrawerState(Math.max(0, drawerState - 1), true);
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                return true;
         }
         return false;
     }
@@ -997,7 +1020,25 @@ public class MainActivity extends Activity {
                 12, 0xFF9A86C8, false);
         memoryHint.setPadding(0, dp(4), 0, dp(6));
         card.addView(memoryHint);
+        memorySearch = new EditText(this);
+        memorySearch.setHint("搜一搜她记得的事…");
+        memorySearch.setTextSize(13);
+        memorySearch.setHintTextColor(0xFFB8A6C9);
+        memorySearch.setTextColor(0xFF333340);
+        memorySearch.setSingleLine(true);
+        memorySearch.setBackground(sticker(0xFFFFFBFD, 16, 0xFFFFC7DC));
+        memorySearch.setPadding(dp(12), dp(8), dp(12), dp(8));
+        memorySearch.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            public void onTextChanged(CharSequence c, int a, int b, int d) {
+                memoryQuery = c.toString().trim();
+                if (lastMemories != null) renderMemories(lastMemories);
+            }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+        card.addView(memorySearch);
         memoryListBox = new LinearLayout(this);
+        memoryListBox.setOrientation(LinearLayout.VERTICAL);
         memoryListBox.setOrientation(LinearLayout.VERTICAL);
         card.addView(memoryListBox);
         TextView clearBtn = text("清空她记得的全部", 12, 0xFFE56AA0, true);
@@ -1041,15 +1082,30 @@ public class MainActivity extends Activity {
 
     private void renderMemories(org.json.JSONArray arr) {
         if (memoryListBox == null) return;
+        lastMemories = arr;
         memoryListBox.removeAllViews();
         if (arr.length() == 0) {
             memoryHint.setText("她还一条都没记。开了上面的陪看记忆，她才会把值得记住的事写成一句话留在这里。");
             return;
         }
-        memoryHint.setText("共 " + arr.length() + " 条。点右边的 ✕ 可以单独删掉一条。");
-        for (int i = arr.length() - 1; i >= 0; i--) {
+        // 搜索：按内容过滤（大小写不敏感），过滤后一条都不剩也要有提示
+        java.util.List<JSONObject> shown = new ArrayList<>();
+        for (int i = 0; i < arr.length(); i++) {
             JSONObject m = arr.optJSONObject(i);
             if (m == null) continue;
+            String text = m.optString("text", "");
+            if (!memoryQuery.isEmpty()
+                    && !text.toLowerCase(java.util.Locale.ROOT).contains(memoryQuery.toLowerCase(java.util.Locale.ROOT))) continue;
+            shown.add(m);
+        }
+        if (shown.isEmpty()) {
+            memoryHint.setText("没找到跟「" + memoryQuery + "」有关的记忆。");
+            return;
+        }
+        memoryHint.setText("共 " + shown.size() + " 条" + (memoryQuery.isEmpty() ? "" : "（已按「" + memoryQuery + "」筛选）")
+                + "。点右边的 ✕ 可以单独删掉一条。");
+        for (int i = shown.size() - 1; i >= 0; i--) {
+            JSONObject m = shown.get(i);
             final long id = m.optLong("id", -1);
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
