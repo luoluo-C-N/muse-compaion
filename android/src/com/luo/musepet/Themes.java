@@ -78,7 +78,7 @@ public final class Themes {
     public static final Palette NIGHT = new Palette("night", "暮夜紫",
             0xFF1B1B2E, 0xFF14141F,
             0xFF2A2342, 0xFF1F2138, 0xFF17182A,
-            0xFF242438, 0xF0, 0xFFC0A6F5, 0xFF2E2942,
+            0xFF222236, 0xF0, 0xFFC0A6F5, 0xFF2E2942,
             0xFFF3F1FA, 0xFFA9A6C4, 0xFF7C7996, 0xFF34314E, 0xFF191927, true);
 
     // 三套「同一设计、只换强调色」：底、卡、字、间隔全部共用，只差 accent / accentSoft / 光晕。
@@ -86,19 +86,19 @@ public final class Themes {
     public static final Palette INK_BLUE = new Palette("ink_blue", "冷蓝",
             0xFF0B0D12, 0xFF08090C,
             0xFF1F2540, 0xFF171C2E, 0xFF111420,
-            0xFF141619, 0xF0, 0xFF7FA8FF, 0xFF1B2438,
+            0xFF10141C, 0xF0, 0xFF7FA8FF, 0xFF1B2438,
             0xFFF0F2F5, 0xFF9BA2AE, 0xFF6B7280, 0xFF262A33, 0xFF0A0B0E, true);
 
     public static final Palette INK_TEAL = new Palette("ink_teal", "深青",
             0xFF0A1113, 0xFF07090A,
             0xFF12292A, 0xFF0F2022, 0xFF0B1718,
-            0xFF141619, 0xF0, 0xFF6FD3B8, 0xFF15342F,
+            0xFF0F1A1B, 0xF0, 0xFF6FD3B8, 0xFF15342F,
             0xFFF0F2F5, 0xFF9BA2AE, 0xFF6B7280, 0xFF25302F, 0xFF0A0B0E, true);
 
     public static final Palette INK_CLAY = new Palette("ink_clay", "炭棕",
             0xFF12100C, 0xFF0A0807,
             0xFF2A1C15, 0xFF22160F, 0xFF19100A,
-            0xFF141619, 0xF0, 0xFFE09173, 0xFF33221B,
+            0xFF1A1410, 0xF0, 0xFFE09173, 0xFF33221B,
             0xFFF0F2F5, 0xFF9BA2AE, 0xFF6B7280, 0xFF2F2823, 0xFF0A0B0E, true);
 
     public static final Palette[] ALL = {INK_BLUE, INK_TEAL, INK_CLAY,
