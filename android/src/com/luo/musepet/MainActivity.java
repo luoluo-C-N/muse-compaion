@@ -150,7 +150,8 @@ public class MainActivity extends Activity {
         t.setText(s);
         t.setTextSize(sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        // 用 medium 字重代替系统的假粗体（DEFAULT_BOLD 在小字号下会糊）
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         t.setLineSpacing(0, 1.15f);
         return t;
     }
@@ -173,7 +174,12 @@ public class MainActivity extends Activity {
         b.setText(s);
         b.setTextSize(13);
         b.setTextColor(fg);
-        b.setBackground(sticker(bg, 16, 0xFFFFC7DC));
+        b.setAllCaps(false);
+        b.setLetterSpacing(0f);
+        b.setStateListAnimator(null);   // 去掉系统默认的按下抬高阴影
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x22000000),
+                sticker(bg, 16, 0xFFFFC7DC), null));
         b.setPadding(dp(12), dp(6), dp(12), dp(6));
         b.setMinHeight(dp(40));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -188,6 +194,7 @@ public class MainActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setBackground(rounded(0xFFFFFBFD, 24));
         l.setElevation(dp(2));
+        try { l.setOutlineSpotShadowColor(0x33A78FD0); } catch (Exception ignored) {}
         l.setPadding(dp(18), dp(16), dp(18), dp(16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -365,7 +372,8 @@ public class MainActivity extends Activity {
             e.getValue().setVisibility(show ? View.VISIBLE : View.GONE);
             if (show) {
                 e.getValue().setAlpha(0f);
-                e.getValue().animate().alpha(1f).setDuration(150).start();
+                e.getValue().setTranslationY(dp(6));
+                e.getValue().animate().alpha(1f).translationY(0).setDuration(180).start();
             }
         }
         moveTabMark(name, true);
@@ -2394,6 +2402,12 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(64));
         row.setPadding(dp(4), dp(8), dp(4), dp(8));
+        try {
+            android.util.TypedValue tv = new android.util.TypedValue();
+            if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
+                row.setBackgroundResource(tv.resourceId);
+            }
+        } catch (Exception ignored) {}
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setLayoutParams(new LinearLayout.LayoutParams(0,
