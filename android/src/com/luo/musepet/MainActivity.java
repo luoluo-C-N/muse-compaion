@@ -1167,6 +1167,9 @@ public class MainActivity extends Activity {
             o.put("text", t);
             o.put("done", false);
             o.put("at", System.currentTimeMillis());
+            long due = TaskTime.parse(t, System.currentTimeMillis());
+            o.put("due", due);
+            o.put("repeat", TaskTime.repeatsDaily(t) ? "daily" : "once");
         } catch (Exception ignored) {}
         list.add(0, o);
         saveTasks(list);
@@ -1256,7 +1259,33 @@ public class MainActivity extends Activity {
             if (done) tv.setPaintFlags(tv.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
             col.addView(tv);
             col.addView(text(fmt.format(new java.util.Date(o.optLong("at"))), 10, 0xFFB8A6D9, false));
+            long due = o.optLong("due", 0);
+            boolean daily = "daily".equals(o.optString("repeat", "once"));
+            if (due > 0 && !done) {
+                java.text.SimpleDateFormat dm = new java.text.SimpleDateFormat(
+                        daily ? "HH:mm" : "MM-dd HH:mm", java.util.Locale.CHINA);
+                TextView dueLine = text((daily ? "每天 " : "提醒 ") + dm.format(new java.util.Date(due)),
+                        11, 0xFFE56AA0, true);
+                dueLine.setPadding(0, dp(3), 0, 0);
+                col.addView(dueLine);
+            }
             row.addView(col);
+
+            TextView clock = text(due > 0 ? "⏰" : "⏱", 14, due > 0 ? 0xFFE56AA0 : 0xFFB8A6D9, true);
+            clock.setGravity(Gravity.CENTER);
+            clock.setPadding(dp(8), dp(6), dp(8), dp(6));
+            clock.setOnClickListener(v -> pickTaskTime(idx));
+            clock.setOnLongClickListener(v -> {
+                java.util.List<org.json.JSONObject> cur = loadTasks();
+                if (idx < cur.size()) {
+                    try { cur.get(idx).put("due", 0); } catch (Exception ignored) {}
+                    saveTasks(cur);
+                    renderTasks();
+                    Toast.makeText(this, "取消提醒了", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            });
+            row.addView(clock);
 
             TextView del = text("✕", 14, 0xFFE56AA0, true);
             del.setGravity(Gravity.CENTER);
@@ -1272,6 +1301,35 @@ public class MainActivity extends Activity {
             row.addView(del);
             taskList.addView(row);
         }
+    }
+
+    /** 点小闹钟：挑一个每天提醒的时刻；长按可以取消（见行内长按）。 */
+    private void pickTaskTime(int idx) {
+        java.util.List<org.json.JSONObject> cur = loadTasks();
+        if (idx >= cur.size()) return;
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        long due = cur.get(idx).optLong("due", 0);
+        if (due > 0) c.setTimeInMillis(due);
+        new android.app.TimePickerDialog(this, (v, h, m) -> {
+            java.util.List<org.json.JSONObject> cur2 = loadTasks();
+            if (idx >= cur2.size()) return;
+            java.util.Calendar t = java.util.Calendar.getInstance();
+            t.set(java.util.Calendar.HOUR_OF_DAY, h);
+            t.set(java.util.Calendar.MINUTE, m);
+            t.set(java.util.Calendar.SECOND, 0);
+            t.set(java.util.Calendar.MILLISECOND, 0);
+            if (t.getTimeInMillis() <= System.currentTimeMillis()) {
+                t.add(java.util.Calendar.DAY_OF_YEAR, 1);
+            }
+            try {
+                cur2.get(idx).put("due", t.getTimeInMillis());
+                cur2.get(idx).put("repeat", "daily");
+            } catch (Exception ignored) {}
+            saveTasks(cur2);
+            renderTasks();
+            Toast.makeText(this, String.format(java.util.Locale.CHINA, "每天 %02d:%02d 提醒你", h, m),
+                    Toast.LENGTH_SHORT).show();
+        }, c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE), true).show();
     }
 
     // ---------- 她页（设置全家桶） ----------

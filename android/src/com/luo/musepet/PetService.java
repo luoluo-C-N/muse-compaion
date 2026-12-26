@@ -167,8 +167,10 @@ public class PetService extends AccessibilityService {
         handler.removeCallbacks(captureLoop);
         handler.removeCallbacks(pollLoop);
         loopsStarted = true;
+        handler.removeCallbacks(reminderLoop);
         handler.postDelayed(captureLoop, 4000);
         handler.postDelayed(pollLoop, 1000);
+        handler.postDelayed(reminderLoop, 8000);
     }
 
     private void cleanup() {
@@ -1238,6 +1240,48 @@ public class PetService extends AccessibilityService {
             bubbleView = null;
         }
         scheduleHalfHide();
+    }
+
+    // ---------- 交代的定时提醒 ----------
+
+    /** 每 20 秒看一眼交代清单，到点的就用气泡提醒主人（本地触发，不发服务端）。 */
+    private final Runnable reminderLoop = new Runnable() {
+        @Override
+        public void run() {
+            try { checkReminders(); } catch (Exception ignored) {}
+            handler.postDelayed(this, 20_000);
+        }
+    };
+
+    private void checkReminders() {
+        if (prefs == null || prefs.paused()) return;
+        JSONArray arr;
+        try { arr = new JSONArray(prefs.tasksJson()); } catch (Exception e) { return; }
+        long now = System.currentTimeMillis();
+        boolean changed = false;
+        String firedText = null;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject t = arr.optJSONObject(i);
+            if (t == null || t.optBoolean("done", false)) continue;
+            long due = t.optLong("due", 0);
+            if (due <= 0 || now < due) continue;
+            String text = t.optString("text", "");
+            try {
+                if ("daily".equals(t.optString("repeat", "once"))) {
+                    t.put("due", TaskTime.nextDaily(due, now));
+                } else {
+                    t.put("due", 0);
+                    t.put("fired_at", now);
+                }
+            } catch (Exception ignored) {}
+            changed = true;
+            if (firedText == null && !text.isEmpty()) firedText = text;
+        }
+        if (!changed) return;
+        prefs.setTasksJson(arr.toString());   // 先落盘，免得提醒重复响
+        if (firedText != null) {
+            showBubble("该做「" + firedText + "」啦", false, "talk");
+        }
     }
 
     // ---------- 看屏传话 ----------
