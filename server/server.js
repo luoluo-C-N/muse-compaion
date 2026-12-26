@@ -157,6 +157,14 @@ function captureMultiplier(){
   const mode = dev.effective_mode || dev.mode || 'daily';
   return captureMultiplierFor(mode, state.unanswered, state.last_user_reply_at, Date.now());
 }
+// salience：Muse 本人看画面后自己给的 0–1 关注度（对应参考实现模型输出的 salience）。
+// 门槛就是参考那套：安静 .8 / 日常 .7 / 吐槽 .6 / 一起看 .5；
+// 忙时门槛更高（.85），也就是“她不忙时随便聊，忙的时候别拿废话打扰”。
+const SALIENCE_MIN = { quiet: .8, daily: .7, roast: .6, together: .5 };
+const BUSY_SALIENCE = .85;
+function normSalience(v){
+  return (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1) ? v : null;
+}
 function mindsBusyBlocks(mode, busy, urgent, inReplyTo){
   return !!busy && MINDS_BUSY_MODES.has(mode) && !urgent && !inReplyTo;
 }
@@ -183,7 +191,15 @@ function throttleCheck(now, text, force, opts){
   if(dev.record_only) return {reason:'record_only',retry_after_ms:0};
   if(dev.muted_until && dev.muted_until>now) return {reason:'muted',retry_after_ms:dev.muted_until-now};
   const busy = !!dev.busy && now-(dev.busy_at||0)<BUSY_FRESH_MS;
-  if(mindsBusyBlocks(mode, busy, opts.urgent, opts.inReplyTo)) return {reason:'user_busy',retry_after_ms:0,mode};
+  const salience = normSalience(opts.salience);
+  // 给了分数就按分数走；没给分数时退回原来的 urgent 布尔
+  const urgent = !!opts.urgent || salience === 1;
+  // 忙时：只有够份量的才打扰（urgent / salience ≥ .85 / 回她那一句）
+  if(mindsBusyBlocks(mode, busy, urgent || (salience !== null && salience >= BUSY_SALIENCE), opts.inReplyTo))
+    return {reason:'user_busy',retry_after_ms:0,mode,busy_salience:BUSY_SALIENCE};
+  // 平常主动搭话也要过本档位的关注度门槛
+  if(!opts.inReplyTo && salience !== null && salience < (SALIENCE_MIN[mode] || .7))
+    return {reason:'low_salience',retry_after_ms:0,mode,salience,salience_min:(SALIENCE_MIN[mode]||.7)};
   if(state.last_user_reply_at && now-state.last_user_reply_at<3000) return {reason:'user_just_spoke',retry_after_ms:3000-(now-state.last_user_reply_at)};
   const gap=SPEAK_GAP_MS[mode]||60000;
   if(state.last_reply_at && now-state.last_reply_at<gap) return {reason:'speak_gap',retry_after_ms:gap-(now-state.last_reply_at),mode};
@@ -312,7 +328,7 @@ const server = http.createServer(async (req, res) => {
           replyTo = s;
         }
         const throttled = throttleCheck(now, text, !!body.force || replyTo !== null,
-          { urgent: !!body.urgent, inReplyTo: replyTo !== null });
+          { urgent: !!body.urgent, salience: body.salience, inReplyTo: replyTo !== null });
         if (throttled) return json(res, 429, { ok: false, throttled: true, ...throttled });
         const emotion = ['idle','talk','think','surprise','happy','sleep'].includes(body.emotion) ? body.emotion : 'talk';
         const ev = { seq: nextSeq(), type: 'reply', text, emotion, at: now };
@@ -453,4 +469,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, SALIENCE_MIN, BUSY_SALIENCE, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
