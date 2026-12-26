@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Muse 小宠物</string>
+    <string name="service_desc">只读陪看：把屏幕画面传给 Muse 本人，把 Muse 的气泡传回来。不点击、不输入、不操控手机；密码、银行、支付页面自动跳过。在系统设置里关闭本服务即可立即停止。</string>
+    <string name="widget_desc">Muse 在做什么 + 她最后一句话，点开直达小屋</string>
+</resources>

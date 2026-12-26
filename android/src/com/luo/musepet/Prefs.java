@@ -1,0 +1,111 @@
+package com.luo.musepet;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
+public class Prefs {
+    private final SharedPreferences sp;
+
+    public Prefs(Context c) {
+        sp = c.getSharedPreferences("musepet", Context.MODE_PRIVATE);
+    }
+
+    public int petSize() { return sp.getInt("pet_size", 0); } // 0小(默认64dp) 1中 2大
+    public void setPetSize(int v) { sp.edit().putInt("pet_size", v).apply(); }
+
+    public String token() { return sp.getString("token", ""); }
+    public void setToken(String t) { sp.edit().putString("token", t).apply(); }
+
+    public String mode() { return sp.getString("mode", "daily"); }
+    public void setMode(String m) { sp.edit().putString("mode", m).apply(); }
+
+    public long mutedUntil() { return sp.getLong("muted_until", 0); }
+    public void setMutedUntil(long v) { sp.edit().putLong("muted_until", v).apply(); }
+
+    public boolean paused() { return sp.getBoolean("paused", false); }
+    public void setPaused(boolean v) { sp.edit().putBoolean("paused", v).apply(); }
+
+    public long lastSeq() { return sp.getLong("last_seq", 0); }
+    public void setLastSeq(long v) { sp.edit().putLong("last_seq", v).apply(); }
+
+    public String extraBlacklist() { return sp.getString("blacklist", ""); }
+    public void setExtraBlacklist(String v) { sp.edit().putString("blacklist", v).apply(); }
+
+    public boolean recordOnly() { return sp.getBoolean("record_only", false); }
+    public void setRecordOnly(boolean v) { sp.edit().putBoolean("record_only", v).apply(); }
+
+    public boolean memoryEnabled() { return sp.getBoolean("memory_enabled", false); }
+    public void setMemoryEnabled(boolean v) { sp.edit().putBoolean("memory_enabled", v).apply(); }
+
+    public boolean nightQuiet() { return sp.getBoolean("night_quiet", true); }
+    public void setNightQuiet(boolean v) { sp.edit().putBoolean("night_quiet", v).apply(); }
+
+    /** 夜间 23:00-07:00 自动降为安静节奏，不改用户档位设置。 */
+    public String effectiveMode() {
+        if (nightQuiet()) {
+            int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+            if (h >= 23 || h < 7) return "quiet";
+        }
+        return mode();
+    }
+    public boolean isNightQuietNow() { return nightQuiet() && !"quiet".equals(mode()) && "quiet".equals(effectiveMode()); }
+
+    public String tasksJson() { return sp.getString("tasks", "[]"); }
+    public void setTasksJson(String v) { sp.edit().putString("tasks", v).apply(); }
+
+    public String lastLine() { return sp.getString("last_line", ""); }
+    public void setLastLine(String v) { sp.edit().putString("last_line", v).apply(); }
+    public String hiddenMemory() { return sp.getString("hidden_memory", ""); }
+    public void setHiddenMemory(String v) { sp.edit().putString("hidden_memory", v).apply(); }
+    public int drawerState() { return sp.getInt("drawer_state", 0); } // 0舞台 1半屏记录 2全屏记录
+    public void setDrawerState(int v) { sp.edit().putInt("drawer_state", v).apply(); }
+
+    public int petX() { return sp.getInt("pet_x", -1); }
+    public int petY() { return sp.getInt("pet_y", -1); }
+    public void setPetPos(int x, int y) { sp.edit().putInt("pet_x", x).putInt("pet_y", y).apply(); }
+
+    public static long intervalMs(String mode) {
+        switch (mode) {
+            case "quiet": return 60_000;
+            case "roast": return 15_000;
+            case "together": return 8_000;
+            case "daily":
+            default: return 30_000;
+        }
+    }
+
+    public static final Set<String> DEFAULT_BLACKLIST = new HashSet<>(Arrays.asList(
+            "com.eg.android.AlipayGphone",      // 支付宝
+            "com.unionpay",                     // 云闪付
+            "com.icbc",                         // 工商银行
+            "com.chinamworld.main",             // 建设银行
+            "com.android.bankabc",              // 农业银行
+            "com.boc.bocsoft.mobilebank",       // 中国银行
+            "cmb.pb",                           // 招商银行
+            "com.bankcomm.Bankcomm",            // 交通银行
+            "com.psbc.mobilebank",              // 邮储银行
+            "com.cib.cibmb",                    // 兴业银行
+            "com.spdbccc.app",                  // 浦发信用卡
+            "com.webank.wemoney",               // 微众银行
+            "com.mybank.android.phone",         // 网商银行
+            "com.paypal.android.p2pmobile",     // PayPal
+            "com.google.android.apps.walletnfcrel", // Google Wallet
+            "com.luo.musepet"                   // 自己
+    ));
+
+    public boolean isBlacklisted(String pkg) {
+        if (pkg == null) return true;
+        if (DEFAULT_BLACKLIST.contains(pkg)) return true;
+        String extra = extraBlacklist();
+        if (!extra.isEmpty()) {
+            for (String p : extra.split("[,\\s]+")) {
+                if (p.trim().equals(pkg)) return true;
+            }
+        }
+        return false;
+    }
+}

@@ -1,0 +1,1853 @@
+package com.luo.musepet;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.text.InputType;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Muse 小宠物的家：第一屏是角色 + 聊天（参考伙伴小屋的舞台+聊天抽屉布局），
+ * 状态与设置收进「小屋 / 设置」页签。陪伴本体是 Muse，手机端只负责传话。
+ */
+public class MainActivity extends Activity {
+    private Prefs prefs;
+    private TextView stageLine;
+    private TextView statusCapsule;
+    private TextView greetingLine;
+    private LinearLayout taskList;
+    private EditText taskInput;
+    private TextView statsLine;
+    private long lastStatsFetchAt = 0;
+    private ImageView stagePet;
+    private TextView codeView;
+    private EditText longtermInput;
+    private Button longtermBtn;
+    private TextView longtermStatus;
+    private final java.util.Map<Integer, Button> sizeChips = new java.util.HashMap<>();
+    private LinearLayout blacklistList;
+    private LinearLayout historyList;
+    private String memoryFilter = "all";
+    private org.json.JSONArray lastHistoryArr;
+    private TextView segAll, segHers;
+    private Runnable stageRestore;
+    private EditText blackEdit;
+    private final java.util.Map<String, TextView> statusChips = new java.util.HashMap<>();
+    private final java.util.Map<String, Button> modeChips = new java.util.HashMap<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private volatile boolean pairing = false;
+
+    // 页签与聊天
+    private String currentTab = "home";
+    private final java.util.Map<String, View> pages = new java.util.HashMap<>();
+    private final java.util.Map<String, TextView> tabViews = new java.util.HashMap<>();
+    private final java.util.Map<String, View> tabIcons = new java.util.HashMap<>();
+    private final java.util.Map<String, IconView> tabIconViews = new java.util.HashMap<>();
+    private ScrollView chatScroll;
+    private LinearLayout chatList;
+    private EditText chatInput;
+    private Button chatSend;
+    private TextView guideBar;
+    private boolean chatFirstRender = true;
+    private LinearLayout chatDrawer;
+    private int drawerState = 0;
+    private IconView chatMicIcon;
+    private FrameLayout chatMicCircle;
+    private String lastChatKey = "";
+
+    private static class Msg {
+        String type; // muse / user
+        String text;
+        long at;
+        boolean pending;
+        boolean failed;
+        String confirm; // 快捷指令确认语（本地气泡）
+        Msg(String type, String text, long at) { this.type = type; this.text = text; this.at = at; }
+    }
+    private final List<Msg> serverMsgs = new ArrayList<>();
+    private final List<Msg> localExtras = new ArrayList<>();
+
+    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    private GradientDrawable rounded(int color, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        return d;
+    }
+
+    private GradientDrawable sticker(int color, int radiusDp, int strokeColor) {
+        return rounded(color, radiusDp); // 全站去描边，贴纸感靠圆角与配色
+    }
+
+    private TextView text(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLineSpacing(0, 1.15f);
+        return t;
+    }
+
+    private Button button(String s, int bg, int fg) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setTextSize(13);
+        b.setTextColor(fg);
+        b.setBackground(sticker(bg, 16, 0xFFFFC7DC));
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
+        b.setMinHeight(dp(40));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private LinearLayout card() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackground(rounded(0xFFFFFBFD, 24));
+        l.setElevation(dp(2));
+        l.setPadding(dp(18), dp(16), dp(18), dp(16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(16);
+        l.setLayoutParams(lp);
+        return l;
+    }
+
+    private TextView sectionTitle(String s) {
+        return text(s, 15, 0xFF9A86C8, true);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        prefs = new Prefs(this);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable pageBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFFFFF3F7, 0xFFF1E9FF});
+        root.setBackground(pageBg);
+
+        FrameLayout content = new FrameLayout(this);
+        content.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        View homePage = buildChatPage();
+        View memoryPage = buildMemoryPage();
+        View tasksPage = buildTasksPage();
+        View herPage = buildHerPage();
+        pages.put("home", homePage);
+        pages.put("memory", memoryPage);
+        pages.put("tasks", tasksPage);
+        pages.put("her", herPage);
+        content.addView(homePage);
+        content.addView(memoryPage);
+        content.addView(tasksPage);
+        content.addView(herPage);
+        root.addView(content);
+        root.addView(buildTabBar());
+
+        setContentView(root);
+        switchTab("home");
+        refreshStatus();
+        pollChat();
+    }
+
+    // ---------- 页签 ----------
+
+    private View buildTabBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(0xFFFFFBFD);
+        bar.setPadding(dp(10), dp(6), dp(10), dp(8));
+        String[][] tabs = {{"home", "小屋"}, {"memory", "记忆"},
+                {"tasks", "交代"}, {"her", "她"}};
+        int[] tabKinds = {IconView.HOME, IconView.BOOK, IconView.BELL, IconView.PERSON};
+        for (int i = 0; i < tabs.length; i++) {
+            String[] t = tabs[i];
+            LinearLayout tab = new LinearLayout(this);
+            tab.setOrientation(LinearLayout.VERTICAL);
+            tab.setGravity(Gravity.CENTER);
+            tab.setPadding(dp(6), dp(4), dp(6), dp(6));
+            IconView icon = new IconView(this, tabKinds[i], 0xFFB8A6D9);
+            FrameLayout iconWrap = new FrameLayout(this);
+            FrameLayout.LayoutParams iwp = new FrameLayout.LayoutParams(dp(24), dp(24));
+            iwp.gravity = Gravity.CENTER;
+            iconWrap.addView(icon, iwp);
+            iconWrap.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(32)));
+            tab.addView(iconWrap);
+            tabIconViews.put(t[0], icon);
+            TextView label = text(t[1], 12, 0xFF6B5B95, true);
+            label.setGravity(Gravity.CENTER);
+            label.setIncludeFontPadding(false);
+            tab.addView(label);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            tab.setLayoutParams(lp);
+            tab.setOnClickListener(v -> switchTab(t[0]));
+            tabViews.put(t[0], label);
+            tabIcons.put(t[0], iconWrap);
+            bar.addView(tab);
+        }
+        return bar;
+    }
+
+    private void switchTab(String name) {
+        currentTab = name;
+        for (java.util.Map.Entry<String, View> e : pages.entrySet()) {
+            boolean show = e.getKey().equals(name);
+            e.getValue().setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show) {
+                e.getValue().setAlpha(0f);
+                e.getValue().animate().alpha(1f).setDuration(150).start();
+            }
+        }
+        for (java.util.Map.Entry<String, View> e : tabIcons.entrySet()) {
+            boolean active = e.getKey().equals(name);
+            e.getValue().setBackground(active ? rounded(0xFFFFE3EF, 16) : null); // 图标后胶囊高亮
+        }
+        for (java.util.Map.Entry<String, TextView> e : tabViews.entrySet()) {
+            e.getValue().setTextColor(e.getKey().equals(name) ? 0xFF5B4A8A : 0xFFB8A6D9);
+        }
+        for (java.util.Map.Entry<String, IconView> e : tabIconViews.entrySet()) {
+            e.getValue().setColor(e.getKey().equals(name) ? 0xFF8A5FA8 : 0xFFB8A6D9);
+        }
+        if ("home".equals(name)) {
+            pollChat();
+            scrollChatToBottom();
+        } else if ("memory".equals(name)) {
+            loadHistory();
+        } else if ("tasks".equals(name)) {
+            renderTasks();
+        } else if ("her".equals(name)) {
+            refreshStatus();
+        }
+    }
+
+    // ---------- 聊天页（第一屏） ----------
+
+    /** 小屋整页化：舞台占满页签以上，聊天记录是抽屉（舞台/半屏/全屏，记住上次）。 */
+    private View buildChatPage() {
+        FrameLayout page = new FrameLayout(this);
+        page.addView(buildStage(), new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // 记录抽屉
+        chatDrawer = new LinearLayout(this);
+        chatDrawer.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable drawerBg = new GradientDrawable();
+        drawerBg.setColor(0xFFFFFBFD);
+        drawerBg.setCornerRadii(new float[]{dp(24), dp(24), dp(24), dp(24), 0, 0, 0, 0});
+        chatDrawer.setBackground(drawerBg);
+        chatDrawer.setElevation(dp(8));
+        chatDrawer.setPadding(dp(16), dp(8), dp(16), dp(6));
+        View handle = new View(this);
+        handle.setBackground(rounded(0xFFE7DBFF, 3));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(44), dp(5));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        handle.setLayoutParams(hlp);
+        chatDrawer.addView(handle);
+        LinearLayout drawerHead = new LinearLayout(this);
+        drawerHead.setOrientation(LinearLayout.HORIZONTAL);
+        drawerHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView drawerTitle = text("聊天记录", 15, 0xFF5B4A8A, true);
+        drawerHead.addView(drawerTitle, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView drawerToggle = text("展开", 13, 0xFFE56AA0, true);
+        drawerToggle.setPadding(dp(10), dp(6), dp(4), dp(6));
+        drawerToggle.setOnClickListener(v -> setDrawerState(drawerState == 1 ? 2 : 1, true));
+        drawerHead.addView(drawerToggle);
+        TextView drawerClose = text("收起", 13, 0xFF9A86C8, true);
+        drawerClose.setPadding(dp(10), dp(6), dp(4), dp(6));
+        drawerClose.setOnClickListener(v -> setDrawerState(0, true));
+        drawerHead.addView(drawerClose);
+        chatDrawer.addView(drawerHead);
+        chatScroll = new ScrollView(this);
+        chatScroll.setFillViewport(true);
+        chatList = new LinearLayout(this);
+        chatList.setOrientation(LinearLayout.VERTICAL);
+        chatList.setPadding(dp(2), dp(4), dp(2), dp(8));
+        chatScroll.addView(chatList);
+        chatDrawer.addView(chatScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dlp.gravity = Gravity.BOTTOM;
+        dlp.bottomMargin = dp(118);
+        chatDrawer.setLayoutParams(dlp);
+        chatDrawer.setVisibility(View.GONE);
+        page.addView(chatDrawer);
+
+        // 底部：引导条 + 问候语（去气泡框）+ 通栏胶囊输入
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setPadding(dp(16), dp(6), dp(16), dp(10));
+        guideBar = text("", 13, 0xFF7A3B5E, false);
+        guideBar.setGravity(Gravity.CENTER);
+        guideBar.setBackground(rounded(0xFFFFE3EF, 14));
+        guideBar.setPadding(dp(10), dp(7), dp(10), dp(7));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        glp.bottomMargin = dp(8);
+        guideBar.setLayoutParams(glp);
+        guideBar.setVisibility(View.GONE);
+        guideBar.setOnClickListener(v -> switchTab("her"));
+        bottom.addView(guideBar);
+
+        greetingLine = text(greetingText(), 17, 0xFF5B4A8A, false);
+        greetingLine.setPadding(dp(4), 0, dp(4), dp(8));
+        bottom.addView(greetingLine);
+
+        LinearLayout inputRow = new LinearLayout(this);
+        inputRow.setOrientation(LinearLayout.HORIZONTAL);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
+        inputRow.setBackground(rounded(Color.WHITE, 27));
+        inputRow.setElevation(dp(3));
+        inputRow.setPadding(dp(18), dp(6), dp(6), dp(6));
+        chatInput = new EditText(this);
+        chatInput.setHint("和 Muse 说点什么");
+        chatInput.setHintTextColor(0xFFB8A6C9);
+        chatInput.setTextSize(16);
+        chatInput.setTextColor(0xFF333340);
+        chatInput.setSingleLine(true);
+        chatInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        chatInput.setBackground(null);
+        chatInput.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        chatInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEND) { sendChat(); return true; }
+            return false;
+        });
+        chatInput.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            public void onTextChanged(CharSequence c, int a, int b, int d) {
+                boolean has = c.toString().trim().length() > 0;
+                if (chatMicIcon != null) {
+                    chatMicIcon.setKind(has ? IconView.SEND : IconView.MIC);
+                    chatMicIcon.setColor(has ? Color.WHITE : 0xFF4A3A75);
+                }
+                if (chatMicCircle != null) {
+                    GradientDrawable mb = new GradientDrawable();
+                    mb.setShape(GradientDrawable.OVAL);
+                    mb.setColor(has ? 0xFFE56AA0 : 0xFFF1EEF6);
+                    chatMicCircle.setBackground(mb);
+                }
+            }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+        inputRow.addView(chatInput);
+        chatMicCircle = new FrameLayout(this);
+        GradientDrawable mb = new GradientDrawable();
+        mb.setShape(GradientDrawable.OVAL);
+        mb.setColor(0xFFF1EEF6);
+        chatMicCircle.setBackground(mb);
+        chatMicIcon = new IconView(this, IconView.MIC, 0xFF4A3A75);
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(dp(22), dp(22));
+        mlp.gravity = Gravity.CENTER;
+        chatMicCircle.addView(chatMicIcon, mlp);
+        chatMicCircle.setClickable(true);
+        chatMicCircle.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+        chatMicCircle.setOnClickListener(v -> {
+            if (chatInput.getText().toString().trim().length() > 0) sendChat();
+            else Toast.makeText(this, "语音还没做好，先打字陪我 💜", Toast.LENGTH_SHORT).show();
+        });
+        inputRow.addView(chatMicCircle);
+        bottom.addView(inputRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(54)));
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        blp.gravity = Gravity.BOTTOM;
+        page.addView(bottom, blp);
+
+        drawerState = prefs.drawerState();
+        page.post(() -> setDrawerState(drawerState, false));
+        return page;
+    }
+
+    private void setDrawerState(int state, boolean animate) {
+        drawerState = state;
+        prefs.setDrawerState(state);
+        if (chatDrawer == null) return;
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        int target = state == 0 ? 0 : state == 1 ? (int) (sh * 0.42) : (int) (sh * 0.78);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) chatDrawer.getLayoutParams();
+        if (target == 0) {
+            chatDrawer.setVisibility(View.GONE);
+            lp.height = dp(1);
+            chatDrawer.setLayoutParams(lp);
+            return;
+        }
+        chatDrawer.setVisibility(View.VISIBLE);
+        int from = lp.height > dp(2) ? lp.height : dp(1);
+        if (!animate) {
+            lp.height = target;
+            chatDrawer.setLayoutParams(lp);
+            scrollChatToBottom();
+            return;
+        }
+        android.animation.ValueAnimator anim = android.animation.ValueAnimator.ofInt(from, target);
+        anim.setDuration(240);
+        anim.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        anim.addUpdateListener(a -> {
+            lp.height = (Integer) a.getAnimatedValue();
+            chatDrawer.setLayoutParams(lp);
+        });
+        anim.start();
+        scrollChatToBottom();
+    }
+
+    /** 整页舞台：角色放大、顶部拟人状态胶囊、记录入口；问候语在输入框上方无框。 */
+    private View buildStage() {
+        FrameLayout stage = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFFFFE3EF, 0xFFE7DBFF, 0xFFD9C7F5});
+        stage.setBackground(bg);
+
+        String[][] deco = {
+                {"✿", "16", "24", "70", "#F7A8C4"}, {"✦", "13", "320", "90", "#B79CED"},
+                {"✿", "12", "300", "300", "#F7A8C4"}, {"✦", "14", "40", "260", "#E56AA0"},
+                {"✦", "11", "330", "200", "#E56AA0"}, {"✿", "11", "70", "150", "#F7A8C4"},
+        };
+        for (String[] d : deco) {
+            TextView t = text(d[0], Integer.parseInt(d[1]), Color.parseColor(d[4]), false);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = dp(Integer.parseInt(d[2]));
+            lp.topMargin = dp(Integer.parseInt(d[3]));
+            t.setLayoutParams(lp);
+            stage.addView(t);
+        }
+
+        statusCapsule = text("Muse · 在陪你", 13, 0xFF5B4A8A, true);
+        statusCapsule.setGravity(Gravity.CENTER);
+        statusCapsule.setBackground(rounded(0xE6FFFFFF, 16));
+        statusCapsule.setPadding(dp(16), dp(6), dp(16), dp(7));
+        FrameLayout.LayoutParams sclp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        sclp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        sclp.topMargin = dp(14);
+        statusCapsule.setLayoutParams(sclp);
+        stage.addView(statusCapsule);
+
+        TextView recordBtn = text("记录", 13, 0xFF5B4A8A, true);
+        recordBtn.setGravity(Gravity.CENTER);
+        recordBtn.setBackground(rounded(0xE6FFFFFF, 16));
+        recordBtn.setPadding(dp(14), dp(6), dp(14), dp(7));
+        FrameLayout.LayoutParams rblp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        rblp.gravity = Gravity.TOP | Gravity.END;
+        rblp.topMargin = dp(14);
+        rblp.rightMargin = dp(16);
+        recordBtn.setLayoutParams(rblp);
+        recordBtn.setOnClickListener(v -> setDrawerState(drawerState == 0 ? 1 : 0, true));
+        stage.addView(recordBtn);
+
+        TextView feedBtn = text("🍬 喂她", 13, 0xFF5B4A8A, true);
+        feedBtn.setGravity(Gravity.CENTER);
+        feedBtn.setBackground(rounded(0xE6FFFFFF, 16));
+        feedBtn.setPadding(dp(14), dp(6), dp(14), dp(7));
+        FrameLayout.LayoutParams fblp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        fblp.gravity = Gravity.TOP | Gravity.START;
+        fblp.topMargin = dp(14);
+        fblp.leftMargin = dp(16);
+        feedBtn.setLayoutParams(fblp);
+        feedBtn.setOnClickListener(v -> stageReact(R.drawable.pet_happy,
+                "啊呜，小点心收下啦，邪王真眼补充能量！"));
+        stage.addView(feedBtn);
+
+        View ground = new View(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(0x66FFFFFF);
+        ground.setBackground(g);
+        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams(dp(190), dp(28));
+        glp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        glp.bottomMargin = dp(150);
+        stage.addView(ground, glp);
+
+        stagePet = new ImageView(this);
+        stagePet.setImageResource(R.drawable.pet_idle);
+        stagePet.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int petW = (int) (sw * 0.62);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(petW, (int) (petW * 1.5));
+        plp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        plp.bottomMargin = dp(158);
+        // 舞台互动（纯本地）：点脸/点身体不同反应、三连戳惊讶、双击开记录、长按摸头
+        stagePet.setOnTouchListener(new View.OnTouchListener() {
+            private long downAt; private int tapCount; private long lastTapAt;
+            private Runnable longTask; private boolean longFired;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                    downAt = System.currentTimeMillis(); longFired = false;
+                    longTask = () -> { longFired = true; stagePat(); };
+                    handler.postDelayed(longTask, 550);
+                    return true;
+                }
+                if (e.getAction() == MotionEvent.ACTION_UP) {
+                    if (longTask != null) handler.removeCallbacks(longTask);
+                    if (longFired) return true;
+                    long now = System.currentTimeMillis();
+                    tapCount = now - lastTapAt < 600 ? tapCount + 1 : 1;
+                    lastTapAt = now;
+                    if (tapCount >= 3) {
+                        tapCount = 0;
+                        stageReact(R.drawable.pet_surprise, "哇哇哇，邪王真眼被戳醒啦！");
+                    } else if (tapCount == 2) {
+                        handler.postDelayed(() -> {
+                            if (tapCount == 2) { tapCount = 0; focusChat(); }
+                        }, 320);
+                    } else {
+                        boolean face = e.getY() < v.getHeight() * 0.38f;
+                        handler.postDelayed(() -> {
+                            if (tapCount == 1) {
+                                tapCount = 0;
+                                if (face) stageReact(R.drawable.pet_happy, "脸被戳啦…邪王真眼痒痒的");
+                                else stageReact(R.drawable.pet_think, "嗯？主人想说什么？我在听");
+                            }
+                        }, 320);
+                    }
+                    return true;
+                }
+                if (e.getAction() == MotionEvent.ACTION_CANCEL && longTask != null) {
+                    handler.removeCallbacks(longTask);
+                }
+                return true;
+            }
+        });
+        stage.addView(stagePet, plp);
+        android.animation.ObjectAnimator breath = android.animation.ObjectAnimator
+                .ofFloat(stagePet, "translationY", 0f, -dp(3));
+        breath.setDuration(3000);
+        breath.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        breath.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        breath.start();
+
+        // 舞台台词：无气泡框，直接文字浮在舞台上（问候语下方由 refreshStatus 更新）
+        stageLine = text("邪王真眼盯着你呢", 15, 0xFF6B5B95, false);
+        stageLine.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams sllp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        sllp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        sllp.topMargin = dp(56);
+        sllp.leftMargin = dp(24); sllp.rightMargin = dp(24);
+        stageLine.setLayoutParams(sllp);
+        stage.addView(stageLine);
+        return stage;
+    }
+
+    private String greetingText() {
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        if (h < 6) return "夜深啦，主人，我陪你一会儿就睡 🌙";
+        if (h < 9) return "早呀，主人，今天也要好好吃早饭 🌸";
+        if (h < 12) return "上午好，邪王真眼陪你学习 💜";
+        if (h < 14) return "中午啦，记得吃饭休息一下 🍙";
+        if (h < 18) return "下午好，我在旁边陪着你 🌸";
+        if (h < 22) return "晚上好，今天辛苦啦 💜";
+        return "快睡觉啦，我小声陪你 🌙";
+    }
+
+    private void focusChat() {
+        if (!"home".equals(currentTab)) switchTab("home");
+        if (drawerState == 0) setDrawerState(1, true);
+        scrollChatToBottom();
+        if (chatInput != null) {
+            chatInput.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(chatInput, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    private void scrollChatToBottom() {
+        if (chatScroll == null) return;
+        chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private boolean chatAtBottom() {
+        if (chatScroll == null || chatList == null) return true;
+        int diff = chatList.getHeight() - (chatScroll.getScrollY() + chatScroll.getHeight());
+        return diff < dp(90);
+    }
+
+    private void pollChat() {
+        String token = prefs.token();
+        if (token.isEmpty()) {
+            handler.post(() -> renderChat(false));
+            return;
+        }
+        new Thread(() -> {
+            try {
+                JSONObject res = Api.getJson("/history?limit=50", token);
+                org.json.JSONArray arr = res.optJSONArray("history");
+                List<Msg> msgs = new ArrayList<>();
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject h = arr.optJSONObject(i);
+                        if (h == null) continue;
+                        String type = h.optString("type");
+                        if ("system".equals(type)) continue;
+                        msgs.add(new Msg("user".equals(type) ? "user" : "muse",
+                                h.optString("text"), h.optLong("at")));
+                    }
+                }
+                handler.post(() -> {
+                    // 服务端已有的用户消息，移除对应的本地乐观气泡
+                    for (Msg m : msgs) {
+                        if (!"user".equals(m.type)) continue;
+                        for (int i = 0; i < localExtras.size(); i++) {
+                            Msg ex = localExtras.get(i);
+                            if ("user".equals(ex.type) && ex.text.equals(m.text)
+                                    && Math.abs(ex.at - m.at) < 5 * 60_000) {
+                                localExtras.remove(i);
+                                break;
+                            }
+                        }
+                    }
+                    serverMsgs.clear();
+                    serverMsgs.addAll(msgs);
+                    renderChat(false);
+                });
+            } catch (Exception ignored) {
+                // 联系不上时保留现有聊天，不打扰
+            }
+        }).start();
+    }
+
+    private void renderChat(boolean forceBottom) {
+        if (chatList == null) return;
+        List<Msg> all = new ArrayList<>(serverMsgs);
+        all.addAll(localExtras);
+        all.sort((a, b) -> Long.compare(a.at, b.at));
+        StringBuilder key = new StringBuilder();
+        for (Msg m : all) key.append(m.at).append(m.type).append(m.text)
+                .append(m.pending).append(m.failed).append(';');
+        if (!forceBottom && key.toString().equals(lastChatKey)) return;
+        lastChatKey = key.toString();
+        boolean stick = forceBottom || chatFirstRender || chatAtBottom();
+        int oldScrollY = chatScroll == null ? 0 : chatScroll.getScrollY();
+
+        chatList.removeAllViews();
+        if (all.isEmpty()) {
+            TextView empty = text(prefs.token().isEmpty()
+                    ? "还没配对呢。去「她」页配对，我就能在这里陪你聊天啦 💜"
+                    : "还没有聊天记录。在下面跟我说一句，或者回到桌面让我陪你吧 🌸",
+                    13, 0xFF9A86C8, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(20), dp(28), dp(20), dp(12));
+            chatList.addView(empty);
+        }
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA);
+        for (Msg m : all) chatList.addView(chatRow(m, fmt));
+        chatFirstRender = false;
+        if (chatScroll != null) {
+            chatScroll.post(() -> {
+                if (stick) chatScroll.fullScroll(View.FOCUS_DOWN);
+                else chatScroll.scrollTo(0, oldScrollY);
+            });
+        }
+    }
+
+    private View chatRow(Msg m, java.text.SimpleDateFormat fmt) {
+        boolean mine = "user".equals(m.type);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(mine ? Gravity.END : Gravity.START);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(7);
+        row.setLayoutParams(rlp);
+
+        if (!mine) {
+            ImageView avatar = new ImageView(this);
+            avatar.setImageResource(R.drawable.pet_idle);
+            avatar.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(30), dp(38));
+            alp.rightMargin = dp(6);
+            avatar.setLayoutParams(alp);
+            row.addView(avatar);
+        }
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(mine ? Gravity.END : Gravity.START);
+        TextView bubble = text(m.text, 14, mine ? 0xFF7A3B5E : 0xFF4A3A75, false);
+        bubble.setMaxWidth(dp(252));
+        bubble.setBackground(sticker(mine ? 0xFFFFE3EF : 0xFFFFFBFD, 16,
+                mine ? 0xFFFFC7DC : 0xFFE7DBFF));
+        bubble.setPadding(dp(12), dp(8), dp(12), dp(8));
+        if (m.pending) bubble.setAlpha(0.65f);
+        if (m.failed) {
+            bubble.setAlpha(0.75f);
+            bubble.setOnClickListener(v -> resendExtra(m));
+        }
+        col.addView(bubble);
+        String meta = fmt.format(new java.util.Date(m.at))
+                + (m.pending ? " · 发送中…" : m.failed ? " · 没发出去，点我重试" : "");
+        TextView time = text(meta, 10, 0xFFB8A6D9, false);
+        time.setPadding(dp(4), dp(2), dp(4), 0);
+        col.addView(time);
+        row.addView(col);
+        return row;
+    }
+
+    private void sendChat() {
+        if (chatInput == null) return;
+        String t = chatInput.getText().toString().trim();
+        if (t.isEmpty()) return;
+        if (prefs.token().isEmpty()) {
+            Toast.makeText(this, "还没配对，去「她」页配对先", Toast.LENGTH_SHORT).show();
+            switchTab("her");
+            return;
+        }
+        chatInput.setText("");
+        String confirm = handleCommandLocal(t);
+        Msg extra = new Msg("user", t, System.currentTimeMillis());
+        extra.pending = true;
+        extra.confirm = confirm;
+        localExtras.add(extra);
+        if (drawerState == 0) setDrawerState(1, true);
+        renderChat(true);
+        postExtra(extra);
+    }
+
+    private void resendExtra(Msg extra) {
+        extra.failed = false;
+        extra.pending = true;
+        extra.at = System.currentTimeMillis();
+        renderChat(true);
+        postExtra(extra);
+    }
+
+    private void postExtra(Msg extra) {
+        new Thread(() -> {
+            boolean ok;
+            try {
+                JSONObject b = new JSONObject();
+                b.put("text", extra.text);
+                if (extra.confirm != null) b.put("command", extra.confirm);
+                Api.postJsonChecked("/user-reply", b, prefs.token());
+                ok = true;
+            } catch (Exception e) {
+                ok = false;
+            }
+            boolean sent = ok;
+            handler.post(() -> {
+                extra.pending = false;
+                extra.failed = !sent;
+                if (sent && extra.confirm != null) {
+                    localExtras.add(new Msg("muse", extra.confirm, System.currentTimeMillis()));
+                }
+                renderChat(true);
+                if (sent) handler.postDelayed(this::pollChat, 600);
+                else Toast.makeText(this, "没发出去，检查网络点气泡重试", Toast.LENGTH_SHORT).show();
+            });
+        }).start();
+    }
+
+    /** 快捷指令本地识别（与悬浮气泡一致），返回确认语，未命中 null。 */
+    private String handleCommandLocal(String t) {
+        String confirm = null;
+        if (t.contains("别看了") || t.contains("不要看") || t.contains("暂停陪看")) {
+            prefs.setPaused(true); confirm = "好，我不看啦，休息中。想我了说「继续看」。";
+        } else if (t.contains("继续看") || t.contains("接着看") || t.contains("恢复陪看")) {
+            prefs.setPaused(false); prefs.setMutedUntil(0); confirm = "我回来啦，继续陪你 💜";
+        } else if (t.contains("别吵") || t.contains("安静一会儿") || t.contains("安静一会") || t.contains("静音")) {
+            prefs.setMutedUntil(System.currentTimeMillis() + 3600_000); confirm = "好，我安静一小时 🌙";
+        } else if (t.contains("话多一点") || t.contains("多说点") || t.contains("吐槽我")) {
+            prefs.setMode("roast"); confirm = "好，吐槽档开启，邪王真眼盯紧你。";
+        } else if (t.contains("安静点") || t.contains("少说点")) {
+            prefs.setMode("quiet"); confirm = "好，安静陪伴，我少说话。";
+        } else if (t.contains("一起看")) {
+            prefs.setMode("together"); confirm = "一起看档开启，我盯紧画面啦。";
+        } else if (t.contains("日常")) {
+            prefs.setMode("daily"); confirm = "好，日常陪伴。";
+        } else if (t.contains("只记不说")) {
+            prefs.setRecordOnly(true); confirm = "好，只记不说，我安静陪着。";
+        } else if (t.contains("可以说话") || t.contains("不用只记")) {
+            prefs.setRecordOnly(false); confirm = "好，想说话时我会冒泡啦。";
+        }
+        if (confirm != null) {
+            Api.postState(prefs, PetService.isRunning());
+            refreshStatus();
+        }
+        return confirm;
+    }
+
+    // ---------- 记忆页 ----------
+
+    private View buildMemoryPage() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(18), dp(20), dp(28));
+        scroll.addView(root);
+        root.addView(text("她记得的事", 28, 0xFF4A3A75, true));
+        TextView sub = text("只存在这台手机和 Muse 的陪看记录里，不存你的屏幕截图。", 14, 0xFF9A86C8, false);
+        sub.setPadding(0, dp(4), 0, 0);
+        root.addView(sub);
+        LinearLayout seg = new LinearLayout(this);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        seg.setBackground(rounded(0xFFF3EFFF, 22));
+        seg.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        segLp.topMargin = dp(16);
+        seg.setLayoutParams(segLp);
+        segAll = text("全部", 14, 0xFF5B4A8A, true);
+        segHers = text("她主动说的", 14, 0xFF9A86C8, true);
+        for (TextView t : new TextView[]{segAll, segHers}) {
+            t.setGravity(Gravity.CENTER);
+            t.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+            seg.addView(t);
+        }
+        segAll.setBackground(rounded(Color.WHITE, 18));
+        segAll.setOnClickListener(v -> setMemoryFilter("all"));
+        segHers.setOnClickListener(v -> setMemoryFilter("hers"));
+        root.addView(seg);
+        root.addView(buildMemorySwitchCard());
+        root.addView(buildMemoryCard());
+        return scroll;
+    }
+
+    private void setMemoryFilter(String f) {
+        memoryFilter = f;
+        if (segAll != null) {
+            segAll.setBackground("all".equals(f) ? rounded(Color.WHITE, 18) : null);
+            segAll.setTextColor("all".equals(f) ? 0xFF5B4A8A : 0xFF9A86C8);
+            segHers.setBackground("hers".equals(f) ? rounded(Color.WHITE, 18) : null);
+            segHers.setTextColor("hers".equals(f) ? 0xFF5B4A8A : 0xFF9A86C8);
+        }
+        if (lastHistoryArr != null) renderHistory(lastHistoryArr);
+    }
+
+    private String relativeTime(long at) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        java.util.Calendar d = java.util.Calendar.getInstance();
+        d.setTimeInMillis(at);
+        java.text.SimpleDateFormat hm = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA);
+        if (c.get(java.util.Calendar.YEAR) == d.get(java.util.Calendar.YEAR)
+                && c.get(java.util.Calendar.DAY_OF_YEAR) == d.get(java.util.Calendar.DAY_OF_YEAR))
+            return "今天 " + hm.format(new java.util.Date(at));
+        c.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        if (c.get(java.util.Calendar.YEAR) == d.get(java.util.Calendar.YEAR)
+                && c.get(java.util.Calendar.DAY_OF_YEAR) == d.get(java.util.Calendar.DAY_OF_YEAR))
+            return "昨天 " + hm.format(new java.util.Date(at));
+        return new java.text.SimpleDateFormat("MM月dd日 HH:mm", java.util.Locale.CHINA)
+                .format(new java.util.Date(at));
+    }
+
+    private View buildMemorySwitchCard() {
+        LinearLayout card = card();
+        Switch memorySwitch = new Switch(this);
+        memorySwitch.setText("陪看记忆 · 开了她会记住陪你的要点，关了只留聊天文字");
+        memorySwitch.setTextSize(13);
+        memorySwitch.setTextColor(0xFF6B5B95);
+        memorySwitch.setChecked(prefs.memoryEnabled());
+        memorySwitch.setOnCheckedChangeListener((v, checked) -> {
+            prefs.setMemoryEnabled(checked);
+            Api.postState(prefs, PetService.isRunning());
+            Toast.makeText(this, checked ? "好，陪你的事我会记住" : "好，只留聊天文字，不记长期记忆", Toast.LENGTH_SHORT).show();
+        });
+        card.addView(memorySwitch);
+        return card;
+    }
+
+    // ---------- 交代页 ----------
+
+    private View buildTasksPage() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(18), dp(20), dp(28));
+        scroll.addView(root);
+        root.addView(text("交代的事", 28, 0xFF4A3A75, true));
+        TextView sub = text("跟她说一句，她就记在这里。", 14, 0xFF9A86C8, false);
+        sub.setPadding(0, dp(4), 0, 0);
+        root.addView(sub);
+
+        LinearLayout inputRow = new LinearLayout(this);
+        inputRow.setOrientation(LinearLayout.HORIZONTAL);
+        inputRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams irlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        irlp.topMargin = dp(14);
+        inputRow.setLayoutParams(irlp);
+        taskInput = new EditText(this);
+        taskInput.setHint("交代我一件事…");
+        taskInput.setTextSize(14);
+        taskInput.setSingleLine(true);
+        taskInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        taskInput.setBackground(sticker(0xFFFFFBFD, 18, 0xFFFFC7DC));
+        taskInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        taskInput.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        taskInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) { addTask(); return true; }
+            return false;
+        });
+        inputRow.addView(taskInput);
+        Button add = new Button(this);
+        add.setText("交代");
+        add.setTextSize(13);
+        add.setTextColor(Color.WHITE);
+        add.setBackground(sticker(0xFFB79CED, 18, 0xFFE56AA0));
+        add.setPadding(dp(16), dp(8), dp(16), dp(8));
+        add.setMinHeight(dp(42));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        alp.leftMargin = dp(8);
+        add.setLayoutParams(alp);
+        add.setOnClickListener(v -> addTask());
+        inputRow.addView(add);
+        root.addView(inputRow);
+
+        taskList = new LinearLayout(this);
+        taskList.setOrientation(LinearLayout.VERTICAL);
+        root.addView(taskList);
+        renderTasks();
+        return scroll;
+    }
+
+    private java.util.List<org.json.JSONObject> loadTasks() {
+        java.util.List<org.json.JSONObject> list = new ArrayList<>();
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(prefs.tasksJson());
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null) list.add(o);
+            }
+        } catch (Exception ignored) {}
+        return list;
+    }
+
+    private void saveTasks(java.util.List<org.json.JSONObject> list) {
+        org.json.JSONArray arr = new org.json.JSONArray();
+        for (org.json.JSONObject o : list) arr.put(o);
+        prefs.setTasksJson(arr.toString());
+    }
+
+    private void addTask() {
+        if (taskInput == null) return;
+        String t = taskInput.getText().toString().trim();
+        if (t.isEmpty()) return;
+        java.util.List<org.json.JSONObject> list = loadTasks();
+        org.json.JSONObject o = new org.json.JSONObject();
+        try {
+            o.put("text", t);
+            o.put("done", false);
+            o.put("at", System.currentTimeMillis());
+        } catch (Exception ignored) {}
+        list.add(0, o);
+        saveTasks(list);
+        taskInput.setText("");
+        renderTasks();
+        Toast.makeText(this, "好，我记下了 💜", Toast.LENGTH_SHORT).show();
+    }
+
+    private void renderTasks() {
+        if (taskList == null) return;
+        taskList.removeAllViews();
+        java.util.List<org.json.JSONObject> list = loadTasks();
+        if (list.isEmpty()) {
+            ImageView boat = new ImageView(this);
+            boat.setImageResource(R.drawable.pet_sleep);
+            boat.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams boatLp = new LinearLayout.LayoutParams(dp(110), dp(140));
+            boatLp.gravity = Gravity.CENTER_HORIZONTAL;
+            boatLp.topMargin = dp(48);
+            boat.setLayoutParams(boatLp);
+            taskList.addView(boat);
+            TextView empty = text("你还没交代我什么事呢。", 17, 0xFF5B4A8A, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(10), 0, dp(4));
+            taskList.addView(empty);
+            TextView emptySub = text("跟我说一句「明早九点叫我」，我就记下来。", 15, 0xFF9A86C8, false);
+            emptySub.setGravity(Gravity.CENTER);
+            taskList.addView(emptySub);
+            TextView example = text("试试：明早九点叫我", 13, 0xFFE56AA0, true);
+            example.setGravity(Gravity.CENTER);
+            example.setBackground(rounded(0xFFFFE3EF, 16));
+            example.setPadding(dp(16), dp(8), dp(16), dp(8));
+            LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            exLp.gravity = Gravity.CENTER_HORIZONTAL;
+            exLp.topMargin = dp(16);
+            example.setLayoutParams(exLp);
+            example.setOnClickListener(v -> {
+                if (taskInput != null) { taskInput.setText("明早九点叫我"); taskInput.requestFocus(); }
+            });
+            taskList.addView(example);
+            return;
+        }
+        java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA);
+        for (int i = 0; i < list.size(); i++) {
+            final int idx = i;
+            org.json.JSONObject o = list.get(i);
+            boolean done = o.optBoolean("done", false);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(sticker(done ? 0xFFF3EFFF : 0xFFFFFBFD, 16,
+                    done ? 0xFFE7DBFF : 0xFFFFE3EF));
+            row.setPadding(dp(10), dp(8), dp(6), dp(8));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = dp(8);
+            row.setLayoutParams(rlp);
+
+            TextView check = text(done ? "✓" : "○", 16, done ? Color.WHITE : 0xFFB79CED, true);
+            check.setGravity(Gravity.CENTER);
+            check.setIncludeFontPadding(false);
+            GradientDrawable cb = new GradientDrawable();
+            cb.setShape(GradientDrawable.OVAL);
+            cb.setColor(done ? 0xFFB79CED : 0xFFFFFBFD);
+            cb.setStroke(dp(2), 0xFFFFC7DC);
+            check.setBackground(cb);
+            check.setLayoutParams(new LinearLayout.LayoutParams(dp(28), dp(28)));
+            check.setOnClickListener(v -> {
+                java.util.List<org.json.JSONObject> cur = loadTasks();
+                if (idx < cur.size()) {
+                    try { cur.get(idx).put("done", !cur.get(idx).optBoolean("done", false)); }
+                    catch (Exception ignored) {}
+                    saveTasks(cur);
+                    renderTasks();
+                }
+            });
+            row.addView(check);
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            clp.leftMargin = dp(10);
+            col.setLayoutParams(clp);
+            TextView tv = text(o.optString("text"), 14, done ? 0xFFB8A6D9 : 0xFF4A3A75, false);
+            if (done) tv.setPaintFlags(tv.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+            col.addView(tv);
+            col.addView(text(fmt.format(new java.util.Date(o.optLong("at"))), 10, 0xFFB8A6D9, false));
+            row.addView(col);
+
+            TextView del = text("✕", 14, 0xFFE56AA0, true);
+            del.setGravity(Gravity.CENTER);
+            del.setPadding(dp(8), dp(6), dp(8), dp(6));
+            del.setOnClickListener(v -> {
+                java.util.List<org.json.JSONObject> cur = loadTasks();
+                if (idx < cur.size()) {
+                    cur.remove(idx);
+                    saveTasks(cur);
+                    renderTasks();
+                }
+            });
+            row.addView(del);
+            taskList.addView(row);
+        }
+    }
+
+    // ---------- 她页（设置全家桶） ----------
+
+    private View buildHerPage() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(18), dp(20), dp(28));
+        scroll.addView(root);
+        LinearLayout herHead = new LinearLayout(this);
+        herHead.setOrientation(LinearLayout.HORIZONTAL);
+        herHead.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView herAvatar = new ImageView(this);
+        herAvatar.setImageResource(R.drawable.pet_idle);
+        herAvatar.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        herAvatar.setBackground(rounded(0xFFFFE3EF, 36));
+        herHead.addView(herAvatar, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        LinearLayout herCol = new LinearLayout(this);
+        herCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams hcLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        hcLp.leftMargin = dp(14);
+        herCol.setLayoutParams(hcLp);
+        herCol.addView(text("Muse", 24, 0xFF4A3A75, true));
+        herCol.addView(text("邪王真眼陪你看屏幕", 14, 0xFF9A86C8, false));
+        herHead.addView(herCol);
+        root.addView(herHead);
+        root.addView(buildStatusCard());
+        root.addView(buildPermissionCard());
+        root.addView(buildModeCard());
+        root.addView(buildBlacklistCard());
+        TextView footer = text("Muse 小宠物 v2.7 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(0, dp(16), 0, 0);
+        root.addView(footer);
+        return scroll;
+    }
+
+
+    private View buildPermissionCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("连接与权限"));
+        Button pairBtn = button("① 和 Muse 配对", 0xFFB79CED, Color.WHITE);
+        pairBtn.setOnClickListener(v -> startPairing());
+        card.addView(pairBtn);
+        codeView = text("", 19, 0xFFE56AA0, true);
+        codeView.setGravity(Gravity.CENTER);
+        codeView.setPadding(0, dp(10), 0, 0);
+        codeView.setVisibility(View.GONE);
+        card.addView(codeView);
+        // 长期配对码：给她留一把长期钥匙
+        TextView ltTitle = text("🔑 长期配对码", 14, 0xFF4A3A75, true);
+        ltTitle.setPadding(0, dp(14), 0, 0);
+        card.addView(ltTitle);
+        longtermStatus = text("给她留一把长期钥匙，换手机/重装输入就能回来，不用再反复配对。", 12, 0xFF9A86C8, false);
+        longtermStatus.setPadding(0, dp(4), 0, 0);
+        card.addView(longtermStatus);
+        longtermInput = new EditText(this);
+        longtermInput.setHint("至少8位，字母+数字混合");
+        longtermInput.setTextSize(14);
+        longtermInput.setSingleLine(true);
+        longtermInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        longtermInput.setBackground(sticker(0xFFFFFBFD, 18, 0xFFFFC7DC));
+        longtermInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ltLp.topMargin = dp(8);
+        longtermInput.setLayoutParams(ltLp);
+        card.addView(longtermInput);
+        longtermBtn = button("留一把长期钥匙", 0xFFB79CED, Color.WHITE);
+        longtermBtn.setOnClickListener(v -> longtermAction());
+        card.addView(longtermBtn);
+        // 小人大小三档
+        TextView sizeTitle = text("🎀 悬浮小人大小", 14, 0xFF4A3A75, true);
+        sizeTitle.setPadding(0, dp(14), 0, 0);
+        card.addView(sizeTitle);
+        LinearLayout sizeRow = new LinearLayout(this);
+        sizeRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] sizeNames = {"小", "中", "大"};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            Button b = new Button(this);
+            b.setText(sizeNames[i]);
+            b.setTextSize(13);
+            b.setMinHeight(dp(38));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            blp.topMargin = dp(8);
+            if (i > 0) blp.leftMargin = dp(8);
+            b.setLayoutParams(blp);
+            b.setOnClickListener(v -> {
+                prefs.setPetSize(idx);
+                PetService.applyPetSize();
+                refreshSizeChips();
+                Toast.makeText(this, "小人变" + sizeNames[idx] + "啦", Toast.LENGTH_SHORT).show();
+            });
+            sizeChips.put(i, b);
+            sizeRow.addView(b);
+        }
+        card.addView(sizeRow);
+        refreshSizeChips();
+        updateLongtermUi();
+        Button a11yBtn = button("② 打开系统无障碍设置", 0xFFFFC7DC, 0xFF7A3B5E);
+        a11yBtn.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, "打不开设置，请手动去 设置→无障碍", Toast.LENGTH_LONG).show();
+            }
+        });
+        card.addView(a11yBtn);
+        Button batteryBtn = button("③ 加入电池白名单（防消失）", 0xFFEDE7FB, 0xFF6B5B95);
+        batteryBtn.setOnClickListener(v -> requestBatteryWhitelist());
+        card.addView(batteryBtn);
+        TextView hint = text("在无障碍列表里找到「Muse 小宠物（只读陪看）」并开启。若提示“受限设置”，先到 设置→应用→Muse 小宠物→右上角菜单→允许受限设置，再回来开启。小宠物容易消失的话，再打开自启动和后台运行，并在最近任务里锁定它。", 12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(10), 0, 0);
+        card.addView(hint);
+        return card;
+    }
+
+    /** 状态贴纸卡：一排小卡，可点跳转对应设置。 */
+    private View buildStatusCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("她一直在这"));
+        String[][] chips = {
+                {"pair", "💜 配对"}, {"a11y", "👁 无障碍"}, {"battery", "🔋 电池白名单"},
+                {"mode", "🎀 档位"}, {"watch", "🌸 陪看"}, {"mute", "🌙 安静"},
+        };
+        for (int row = 0; row < 2; row++) {
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 3; col++) {
+                String[] c = chips[row * 3 + col];
+                TextView chip = text(c[1], 12, 0xFF6B5B95, false);
+                chip.setGravity(Gravity.CENTER);
+                chip.setBackground(sticker(0xFFFFF3F7, 14, 0xFFFFE3EF));
+                chip.setPadding(dp(4), dp(8), dp(4), dp(8));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                lp.topMargin = dp(8);
+                if (col > 0) lp.leftMargin = dp(8);
+                chip.setLayoutParams(lp);
+                chip.setOnClickListener(v -> onStatusChip(c[0]));
+                statusChips.put(c[0], chip);
+                r.addView(chip);
+            }
+            card.addView(r);
+        }
+        statsLine = text("观测记录加载中…", 12, 0xFF9A86C8, false);
+        statsLine.setPadding(0, dp(10), 0, 0);
+        card.addView(statsLine);
+        return card;
+    }
+
+    private void onStatusChip(String key) {
+        switch (key) {
+            case "pair":
+                startPairing();
+                break;
+            case "a11y":
+                try {
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                } catch (Exception e) {
+                    Toast.makeText(this, "打不开设置，请手动去 设置→无障碍", Toast.LENGTH_LONG).show();
+                }
+                break;
+            case "battery":
+                requestBatteryWhitelist();
+                break;
+            case "mode":
+                break;
+            case "watch":
+                prefs.setPaused(!prefs.paused());
+                Api.postState(prefs, PetService.isRunning());
+                refreshStatus();
+                Toast.makeText(this, prefs.paused() ? "好，我先休息" : "我回来啦", Toast.LENGTH_SHORT).show();
+                break;
+            case "mute":
+                boolean muted = System.currentTimeMillis() < prefs.mutedUntil();
+                prefs.setMutedUntil(muted ? 0 : System.currentTimeMillis() + 3600_000);
+                Api.postState(prefs, PetService.isRunning());
+                refreshStatus();
+                Toast.makeText(this, muted ? "好，我又能说话啦" : "好，我安静一小时 🌙", Toast.LENGTH_SHORT).show();
+                break;
+        }
+    }
+
+    private View buildModeCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("陪你看屏幕"));
+        String[][] modes = {
+                {"quiet", "🌙 安静\n60 秒看一眼"}, {"daily", "🌸 日常\n30 秒看一眼"},
+                {"roast", "💜 吐槽\n15 秒看一眼"}, {"together", "👁 一起看\n8 秒看一眼"},
+        };
+        for (int row = 0; row < 2; row++) {
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 2; col++) {
+                String[] m = modes[row * 2 + col];
+                Button chip = new Button(this);
+                chip.setText(m[1]);
+                chip.setTextSize(13);
+                chip.setPadding(dp(8), dp(8), dp(8), dp(8));
+                chip.setMinHeight(dp(52));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                lp.topMargin = dp(8);
+                if (col == 1) lp.leftMargin = dp(8);
+                chip.setLayoutParams(lp);
+                chip.setOnClickListener(v -> {
+                    prefs.setMode(m[0]);
+                    Api.postState(prefs, PetService.isRunning());
+                    refreshStatus();
+                    Toast.makeText(this, "档位已切换", Toast.LENGTH_SHORT).show();
+                });
+                modeChips.put(m[0], chip);
+                r.addView(chip);
+            }
+            card.addView(r);
+        }
+        Switch nightSwitch = new Switch(this);
+        nightSwitch.setText("夜间安静 · 23:00–07:00 她小声陪你");
+        nightSwitch.setTextSize(13);
+        nightSwitch.setTextColor(0xFF6B5B95);
+        nightSwitch.setChecked(prefs.nightQuiet());
+        nightSwitch.setPadding(0, dp(12), 0, 0);
+        nightSwitch.setOnCheckedChangeListener((v, checked) -> {
+            prefs.setNightQuiet(checked);
+            Api.postState(prefs, PetService.isRunning());
+            refreshStatus();
+        });
+        card.addView(nightSwitch);
+        Switch recordSwitch = new Switch(this);
+        recordSwitch.setText("只记不说 · 安静陪着，不冒泡");
+        recordSwitch.setTextSize(13);
+        recordSwitch.setTextColor(0xFF6B5B95);
+        recordSwitch.setChecked(prefs.recordOnly());
+        recordSwitch.setPadding(0, dp(6), 0, 0);
+        recordSwitch.setOnCheckedChangeListener((v, checked) -> {
+            prefs.setRecordOnly(checked);
+            Api.postState(prefs, PetService.isRunning());
+            refreshStatus();
+        });
+        card.addView(recordSwitch);
+        TextView cmdHint = text("小贴士：在聊天里回我「别看了」「安静一会儿」「继续看」「话多一点」，我会立刻照做。聊天记录也在 Muse 的「邪王真眼陪看记录」空间里。密码、银行、支付页面我会自动跳过不看。", 12, 0xFF9A86C8, false);
+        cmdHint.setPadding(0, dp(10), 0, 0);
+        card.addView(cmdHint);
+        return card;
+    }
+
+    private static final String[][] PAT_LINES = {
+            {"happy", "摸头杀…邪王真眼要融化了"},
+            {"surprise", "哇，被主人摸头了！"},
+            {"happy", "嘿嘿，再摸一下也可以哦"},
+            {"surprise", "邪王真眼感应到了你的手！"},
+    };
+
+    private void stageReact(int sprite, String line) {
+        if (stagePet != null) {
+            stagePet.setImageResource(sprite);
+            stagePet.animate().translationY(-dp(10)).setDuration(160)
+                    .withEndAction(() -> stagePet.animate().translationY(0).setDuration(240).start())
+                    .start();
+        }
+        if (stageLine != null) stageLine.setText(line);
+        if (stageRestore != null) handler.removeCallbacks(stageRestore);
+        stageRestore = this::refreshStatus;
+        handler.postDelayed(stageRestore, 2600);
+    }
+
+    private void stagePat() {
+        String[] pick = PAT_LINES[(int) (Math.random() * PAT_LINES.length)];
+        if (stagePet != null) {
+            stagePet.setImageResource("happy".equals(pick[0]) ? R.drawable.pet_happy : R.drawable.pet_surprise);
+            stagePet.animate().scaleX(1.08f).scaleY(1.08f).setDuration(140)
+                    .withEndAction(() -> stagePet.animate().scaleX(1f).scaleY(1f).setDuration(180).start()).start();
+        }
+        if (stageLine != null) stageLine.setText(pick[1]);
+        if (stageRestore != null) handler.removeCallbacks(stageRestore);
+        stageRestore = this::refreshStatus;
+        handler.postDelayed(stageRestore, 2600);
+    }
+
+    private View buildMemoryCard() {
+        LinearLayout card = card();
+        TextView body = text("陪看时我们说的话，排成她的小日记（只记文字，不记你的屏幕）。", 13, 0xFF9A86C8, false);
+        body.setPadding(0, dp(6), 0, dp(6));
+        card.addView(body);
+        historyList = new LinearLayout(this);
+        historyList.setOrientation(LinearLayout.VERTICAL);
+        card.addView(historyList);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button refresh = button("↻ 刷新记录", 0xFFFFC7DC, 0xFF7A3B5E);
+        refresh.setOnClickListener(v -> loadHistory());
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        refresh.setLayoutParams(rlp);
+        row.addView(refresh);
+        Button clear = button("清空记录", 0xFFEDE7FB, 0xFF6B5B95);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        clp.leftMargin = dp(8);
+        clear.setLayoutParams(clp);
+        clear.setOnClickListener(v -> clearHistory());
+        row.addView(clear);
+        card.addView(row);
+        loadHistory();
+        return card;
+    }
+
+    private void loadHistory() {
+        if (historyList == null) return;
+        String token = prefs.token();
+        if (token.isEmpty()) {
+            historyList.removeAllViews();
+            historyList.addView(text("还没配对，配对后这里会出现我们的话。", 12, 0xFFB8A6D9, false));
+            return;
+        }
+        new Thread(() -> {
+            try {
+                JSONObject res = Api.getJson("/history?limit=30", token);
+                org.json.JSONArray arr = res.optJSONArray("history");
+                handler.post(() -> renderHistory(arr));
+            } catch (Exception e) {
+                handler.post(() -> {
+                    if (historyList == null) return;
+                    historyList.removeAllViews();
+                    historyList.addView(text("暂时联系不上陪看通道，稍后再刷新。", 12, 0xFFB8A6D9, false));
+                });
+            }
+        }).start();
+    }
+
+    private void renderHistory(org.json.JSONArray arr) {
+        if (historyList == null) return;
+        lastHistoryArr = arr;
+        historyList.removeAllViews();
+        if (arr == null || arr.length() == 0) {
+            historyList.addView(text("还没有记录，回到桌面让我陪你吧。", 14, 0xFFB8A6D9, false));
+            return;
+        }
+        String hidden = prefs.hiddenMemory();
+        int shown = 0;
+        for (int i = arr.length() - 1; i >= 0; i--) { // 最新在上，像日记
+            JSONObject h = arr.optJSONObject(i);
+            if (h == null) continue;
+            String type = h.optString("type");
+            if ("system".equals(type)) continue;
+            boolean mine = "user".equals(type);
+            if ("hers".equals(memoryFilter) && mine) continue;
+            String key = h.optLong("at") + "|" + h.optString("text").hashCode();
+            if (hidden.contains(key)) continue;
+            shown++;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            // 时间线：小圆点 + 竖线
+            LinearLayout rail = new LinearLayout(this);
+            rail.setOrientation(LinearLayout.VERTICAL);
+            rail.setGravity(Gravity.CENTER_HORIZONTAL);
+            View dot = new View(this);
+            GradientDrawable dg = new GradientDrawable();
+            dg.setShape(GradientDrawable.OVAL);
+            dg.setColor(mine ? 0xFFF2A7C3 : 0xFFB79CED);
+            dot.setBackground(dg);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(9), dp(9));
+            dotLp.topMargin = dp(7);
+            rail.addView(dot, dotLp);
+            View line = new View(this);
+            line.setBackgroundColor(0xFFE7DBFF);
+            rail.addView(line, new LinearLayout.LayoutParams(dp(2), 0, 1f));
+            rail.setLayoutParams(new LinearLayout.LayoutParams(dp(22),
+                    LinearLayout.LayoutParams.MATCH_PARENT));
+            row.addView(rail);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            TextView body = text((mine ? "主人说：" : "她说：") + h.optString("text"),
+                    16, 0xFF4A3A75, false);
+            body.setLineSpacing(0, 1.35f);
+            head.addView(body, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView more = text("···", 16, 0xFFB8A6D9, true);
+            more.setPadding(dp(8), dp(2), dp(2), dp(2));
+            more.setOnClickListener(v -> {
+                prefs.setHiddenMemory(prefs.hiddenMemory() + key + ";");
+                Toast.makeText(this, "这条从她的日记里藏起来了", Toast.LENGTH_SHORT).show();
+                renderHistory(lastHistoryArr);
+            });
+            head.addView(more);
+            col.addView(head);
+            TextView time = text(relativeTime(h.optLong("at")), 12, 0xFFB8A6D9, false);
+            time.setPadding(0, dp(3), 0, dp(14));
+            col.addView(time);
+            row.addView(col);
+            historyList.addView(row);
+        }
+        if (shown == 0) {
+            historyList.addView(text("这一类还没有记录。", 14, 0xFFB8A6D9, false));
+        }
+    }
+
+    private void clearHistory() {
+        String token = prefs.token();
+        if (token.isEmpty()) return;
+        new Thread(() -> {
+            try {
+                Api.postJson("/history/clear", new JSONObject(), token);
+                handler.post(() -> {
+                    Toast.makeText(this, "记录已清空，配对还在", Toast.LENGTH_SHORT).show();
+                    loadHistory();
+                    serverMsgs.clear();
+                    localExtras.clear();
+                    lastChatKey = "";
+                    renderChat(true);
+                });
+            } catch (Exception e) {
+                handler.post(() -> Toast.makeText(this, "清空失败，稍后再试", Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
+    private View buildBlacklistCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("不看这些应用"));
+        TextView body = text("支付宝、云闪付和常见银行应用默认不看（共 " + Prefs.DEFAULT_BLACKLIST.size() + " 个）。你自己加的在下面，可随时删：", 12, 0xFF9A86C8, false);
+        body.setPadding(0, dp(6), 0, dp(6));
+        card.addView(body);
+        blacklistList = new LinearLayout(this);
+        blacklistList.setOrientation(LinearLayout.VERTICAL);
+        card.addView(blacklistList);
+        refreshBlacklist();
+        blackEdit = new EditText(this);
+        blackEdit.setHint("填要屏蔽的应用包名，如 com.example.app");
+        blackEdit.setTextSize(13);
+        blackEdit.setSingleLine(true);
+        blackEdit.setBackground(sticker(0xFFFFF3F7, 12, 0xFFFFE3EF));
+        blackEdit.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams belp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        belp.topMargin = dp(8);
+        blackEdit.setLayoutParams(belp);
+        card.addView(blackEdit);
+        Button saveBlack = button("＋ 加入不看名单", 0xFFB79CED, Color.WHITE);
+        saveBlack.setOnClickListener(v -> {
+            String pkg = blackEdit.getText().toString().trim();
+            if (pkg.isEmpty()) return;
+            java.util.List<String> list = extraBlacklistList();
+            if (!list.contains(pkg)) list.add(pkg);
+            prefs.setExtraBlacklist(String.join(",", list));
+            blackEdit.setText("");
+            refreshBlacklist();
+            Toast.makeText(this, "好，这个应用我不看", Toast.LENGTH_SHORT).show();
+        });
+        card.addView(saveBlack);
+        return card;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshStatus();
+        pollChat();
+        handler.removeCallbacks(statusTicker);
+        handler.postDelayed(statusTicker, 3000);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(statusTicker);
+    }
+
+    private java.util.List<String> extraBlacklistList() {
+        java.util.List<String> list = new java.util.ArrayList<>();
+        String extra = prefs.extraBlacklist();
+        if (!extra.isEmpty()) {
+            for (String p : extra.split("[,\\s]+")) {
+                if (!p.trim().isEmpty()) list.add(p.trim());
+            }
+        }
+        return list;
+    }
+
+    private void refreshBlacklist() {
+        if (blacklistList == null) return;
+        blacklistList.removeAllViews();
+        java.util.List<String> list = extraBlacklistList();
+        if (list.isEmpty()) {
+            blacklistList.addView(text("（还没有自己加的）", 12, 0xFFB8A6D9, false));
+            return;
+        }
+        for (String pkg : list) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(sticker(0xFFFFF3F7, 12, 0xFFFFE3EF));
+            row.setPadding(dp(12), dp(6), dp(6), dp(6));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = dp(6);
+            row.setLayoutParams(rlp);
+            row.addView(text(pkg, 12, 0xFF6B5B95, false), new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            Button del = new Button(this);
+            del.setText("删除");
+            del.setTextSize(12);
+            del.setTextColor(0xFFE56AA0);
+            del.setBackground(sticker(0xFFFFE3EF, 10, 0xFFFFC7DC));
+            del.setOnClickListener(v -> {
+                java.util.List<String> cur = extraBlacklistList();
+                cur.remove(pkg);
+                prefs.setExtraBlacklist(String.join(",", cur));
+                refreshBlacklist();
+            });
+            row.addView(del);
+            blacklistList.addView(row);
+        }
+    }
+
+    private void requestBatteryWhitelist() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                Toast.makeText(this, "已经在电池白名单里啦", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            i.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ignored) {
+                Toast.makeText(this, "请手动去 设置→电池→后台耗电管理 放行小宠物", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private String modeShort(String mode) {
+        switch (mode) {
+            case "quiet": return "安静";
+            case "roast": return "吐槽";
+            case "together": return "一起看";
+            case "daily":
+            default: return "日常";
+        }
+    }
+
+    private final Runnable statusTicker = new Runnable() {
+        @Override public void run() {
+            refreshStatus();
+            if ("home".equals(currentTab)) pollChat();
+            handler.postDelayed(this, 3000);
+        }
+    };
+
+    private void setChip(String key, String label, boolean ok) {
+        TextView chip = statusChips.get(key);
+        if (chip == null) return;
+        chip.setText(label);
+        chip.setTextColor(ok ? 0xFF5B4A8A : 0xFFB8A6D9);
+        chip.setBackground(sticker(ok ? 0xFFE7DBFF : 0xFFFFF3F7, 14,
+                ok ? 0xFFB79CED : 0xFFFFE3EF));
+    }
+
+    private void refreshStatus() {
+        if (stageLine == null) return;
+        boolean paired = !prefs.token().isEmpty();
+        boolean running = PetService.isRunning();
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        boolean whitelisted = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        boolean paused = prefs.paused();
+        boolean muted = System.currentTimeMillis() < prefs.mutedUntil();
+        boolean night = prefs.isNightQuietNow();
+
+        setChip("pair", paired ? "💜 已配对" : "💜 未配对·点我", paired);
+        setChip("a11y", running ? "👁 无障碍开" : "👁 无障碍关·点我", running);
+        setChip("battery", whitelisted ? "🔋 白名单✓" : "🔋 白名单·点我", whitelisted);
+        setChip("mode", "🎀 " + modeShort(prefs.mode()) + "档", true);
+        setChip("watch", paused ? "⏸ 已暂停·点我" : "🌸 陪看中", !paused);
+        long muteLeft = prefs.mutedUntil() - System.currentTimeMillis();
+        setChip("mute", muted ? "🌙 静音" + (muteLeft / 60000 + 1) + "分" : "🌙 没静音", !muted);
+
+        for (java.util.Map.Entry<String, Button> e : modeChips.entrySet()) {
+            boolean active = e.getKey().equals(prefs.mode());
+            e.getValue().setTextColor(active ? Color.WHITE : 0xFF5B4A8A);
+            e.getValue().setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16,
+                    active ? 0xFFE56AA0 : 0xFFFFC7DC));
+        }
+
+        if (stagePet != null) {
+            stagePet.setImageResource(paused || muted || night
+                    ? R.drawable.pet_sleep : R.drawable.pet_idle);
+        }
+        String line;
+        if (!paired) line = "先去设置页配对，我才能陪你呀";
+        else if (!running) line = "无障碍还没开，我出不来…";
+        else if (paused) line = "休息中，邪王真眼先闭一会儿";
+        else if (muted) line = "安静中，我乖乖陪着不说话 🌙";
+        else if (night) line = "夜深了，我小声陪你 🌙";
+        else if (prefs.recordOnly()) line = "只记不说，我安静盯着呢";
+        else line = "邪王真眼盯着你呢，回到桌面我陪你";
+        stageLine.setText(line);
+        if (statusCapsule != null) {
+            statusCapsule.setText(!paired ? "Muse · 等你配对"
+                    : !running ? "Muse · 出不来"
+                    : paused ? "Muse · 休息中"
+                    : muted ? "Muse · 安静中"
+                    : night ? "Muse · 小声陪你"
+                    : prefs.recordOnly() ? "Muse · 只记不说"
+                    : "Muse · 在陪你");
+        }
+        if (greetingLine != null) greetingLine.setText(greetingText());
+
+        if (guideBar != null) {
+            if (!paired) {
+                guideBar.setText("💜 还没配对，点我去「她」页配对");
+                guideBar.setVisibility(View.VISIBLE);
+            } else if (!running) {
+                guideBar.setText("👁 无障碍还没开，点我去「她」页开启，我才能陪看");
+                guideBar.setVisibility(View.VISIBLE);
+            } else {
+                guideBar.setVisibility(View.GONE);
+            }
+        }
+        if (chatInput != null) {
+            chatInput.setHint(paired ? "和 Muse 说点什么" : "配对后就能和 Muse 说话啦");
+        }
+        PetWidget.updateAll(this);
+        fetchStats(paired);
+    }
+
+    private void fetchStats(boolean paired) {
+        if (statsLine == null) return;
+        if (!paired) { statsLine.setText("配对后这里会显示最近观测和今日发言次数"); return; }
+        long now = System.currentTimeMillis();
+        if (now - lastStatsFetchAt < 30_000) return;
+        lastStatsFetchAt = now;
+        new Thread(() -> {
+            try {
+                JSONObject res = Api.getJson("/stats", prefs.token());
+                long lastFrame = res.optLong("last_frame_at", 0);
+                JSONObject today = res.optJSONObject("stats_today");
+                int frames = today == null ? 0 : today.optInt("frames", 0);
+                int replies = today == null ? 0 : today.optInt("replies", 0);
+                String when;
+                if (lastFrame <= 0) when = "还没观测过";
+                else {
+                    long mins = (System.currentTimeMillis() - lastFrame) / 60000;
+                    when = mins < 1 ? "刚刚观测过" : mins < 60 ? mins + " 分钟前观测" : (mins / 60) + " 小时前观测";
+                }
+                String txt = "👁 " + when + " · 今日看屏 " + frames + " 次 · 今日发言 " + replies + " 次";
+                handler.post(() -> { if (statsLine != null) statsLine.setText(txt); });
+            } catch (Exception e) {
+                handler.post(() -> { if (statsLine != null) statsLine.setText("观测记录暂时联系不上 Muse"); });
+            }
+        }).start();
+    }
+
+    private void refreshSizeChips() {
+        for (java.util.Map.Entry<Integer, Button> e : sizeChips.entrySet()) {
+            boolean sel = prefs.petSize() == e.getKey();
+            e.getValue().setBackground(sticker(sel ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+            e.getValue().setTextColor(sel ? Color.WHITE : 0xFF6B5B95);
+        }
+    }
+
+    private void updateLongtermUi() {
+        if (longtermBtn == null) return;
+        boolean paired = !prefs.token().isEmpty();
+        longtermBtn.setText(paired ? "留一把 / 换一把长期钥匙" : "用长期钥匙回来");
+        if (!paired) {
+            longtermStatus.setText("已经留过钥匙的话，输入长期配对码就能直接回来；还没留过，先用上面的临时码配对再留。");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                JSONObject st = Api.getJson("/pair/longterm/status", prefs.token());
+                boolean set = st.optBoolean("set");
+                handler.post(() -> longtermStatus.setText(set
+                        ? "长期钥匙已经留好啦 💜 换手机/重装时输入它就能回来；想换一把就在下面输入新码。"
+                        : "还没留长期钥匙。在下面设一个长期配对码，换手机/重装输入就能回来，不用再反复配对。"));
+            } catch (Exception ignored) {}
+        }).start();
+    }
+
+    private void longtermAction() {
+        String code = longtermInput.getText().toString().trim();
+        if (code.length() < 8) {
+            Toast.makeText(this, "长期配对码至少8位，字母+数字混合", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean paired = !prefs.token().isEmpty();
+        longtermBtn.setEnabled(false);
+        new Thread(() -> {
+            try {
+                JSONObject req = new JSONObject();
+                req.put("code", code);
+                if (paired) {
+                    Api.postJsonChecked("/pair/longterm/set", req, prefs.token());
+                    handler.post(() -> {
+                        longtermInput.setText("");
+                        Toast.makeText(this, "长期钥匙留好啦 💜", Toast.LENGTH_SHORT).show();
+                        updateLongtermUi();
+                    });
+                } else {
+                    req.put("device_name", Build.MODEL == null ? "Android" : Build.MODEL);
+                    JSONObject res = Api.postJsonChecked("/pair/longterm", req, "");
+                    prefs.setToken(res.getString("token"));
+                    handler.post(() -> {
+                        longtermInput.setText("");
+                        codeView.setVisibility(View.VISIBLE);
+                        codeView.setText("用长期钥匙回来啦，我来陪你了 💜");
+                        refreshStatus();
+                        pollChat();
+                        Api.postState(prefs, PetService.isRunning());
+                        updateLongtermUi();
+                    });
+                }
+            } catch (Exception e) {
+                handler.post(() -> Toast.makeText(this,
+                        paired ? "没留成，检查码格式（至少8位字母+数字）和网络"
+                               : "钥匙不对或还没留过，检查一下再试",
+                        Toast.LENGTH_LONG).show());
+            }
+            handler.post(() -> longtermBtn.setEnabled(true));
+        }).start();
+    }
+
+    private void startPairing() {
+        if (pairing) return;
+        pairing = true;
+        codeView.setVisibility(View.VISIBLE);
+        codeView.setText("正在生成配对码…");
+        new Thread(() -> {
+            try {
+                JSONObject req = new JSONObject();
+                req.put("device_name", Build.MODEL == null ? "Android" : Build.MODEL);
+                JSONObject res = Api.postJson("/pair/request", req, "");
+                String requestId = res.getString("request_id");
+                String code = res.getString("code");
+                handler.post(() -> codeView.setText("配对码：" + code + "\n把这个码告诉 Muse"));
+                long deadline = System.currentTimeMillis() + 10 * 60_000;
+                while (System.currentTimeMillis() < deadline) {
+                    Thread.sleep(3000);
+                    JSONObject st = Api.getJson("/pair/status?request_id=" + requestId, "");
+                    String status = st.optString("status");
+                    if ("approved".equals(status)) {
+                        prefs.setToken(st.getString("token"));
+                        handler.post(() -> {
+                            codeView.setText("配对成功，我来陪你了 💜");
+                            refreshStatus();
+                            updateLongtermUi();
+                            pollChat();
+                            Api.postState(prefs, PetService.isRunning());
+                        });
+                        pairing = false;
+                        return;
+                    }
+                    if ("expired".equals(status)) break;
+                }
+                handler.post(() -> codeView.setText("配对码过期了，再点一次重新生成"));
+            } catch (Exception e) {
+                handler.post(() -> codeView.setText("连不上 Muse，检查网络后再试"));
+            }
+            pairing = false;
+        }).start();
+    }
+}

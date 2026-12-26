@@ -1,0 +1,21 @@
+[Unit]
+Description=Muse Companion screen bridge (Rikka peeking)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/path/to/muse-companion/server
+Environment=PORT=3101
+ExecStart=/usr/bin/node /path/to/muse-companion/server/server.js
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/path/to/muse-companion/data
+
+[Install]
+WantedBy=multi-user.target
