@@ -13,15 +13,17 @@ public final class Themes {
         public final int ink, inkMuted, inkFaint, rule;
         public final int textStrong, textMuted;   // 兼容旧字段（= ink / inkMuted）
         public final int bar;
+        public final boolean dark;
         Palette(String key, String name, int pageTop, int pageBottom, int stage1, int stage2, int stage3,
-                int card, int accent, int accentSoft, int ink, int inkMuted, int inkFaint, int rule, int bar) {
+                int card, int accent, int accentSoft, int ink, int inkMuted, int inkFaint, int rule, int bar,
+                boolean dark) {
             this.key = key; this.name = name;
             this.pageTop = pageTop; this.pageBottom = pageBottom;
             this.stage1 = stage1; this.stage2 = stage2; this.stage3 = stage3;
             this.card = card; this.accent = accent; this.accentSoft = accentSoft;
             this.ink = ink; this.inkMuted = inkMuted; this.inkFaint = inkFaint; this.rule = rule;
             this.textStrong = ink; this.textMuted = inkMuted;
-            this.bar = bar;
+            this.bar = bar; this.dark = dark;
         }
     }
 
@@ -30,34 +32,39 @@ public final class Themes {
             0xFFFBF5F9, 0xFFF7F2FB,
             0xFFFBE8F1, 0xFFF3E8FB, 0xFFEDE1F8,
             0xFFFFFCFE, 0xFFB07AD0, 0xFFF7EEFA,
-            0xFF2A2433, 0xFF6A6277, 0xFF8C8798, 0xFFE9DFEF, 0xFFFFFCFE);
+            0xFF2A2433, 0xFF6A6277, 0xFF8C8798, 0xFFE9DFEF, 0xFFFFFCFE, false);
     public static final Palette MINT = new Palette("mint", "薄荷",
             0xFFF4FBF8, 0xFFEEF7F3,
             0xFFE4F5EC, 0xFFDDF1F0, 0xFFD6EBF2,
             0xFFFCFEFD, 0xFF4FA98A, 0xFFE7F4EE,
-            0xFF22332D, 0xFF5C736B, 0xFF869891, 0xFFDDE9E3, 0xFFFCFEFD);
+            0xFF22332D, 0xFF5C736B, 0xFF869891, 0xFFDDE9E3, 0xFFFCFEFD, false);
     public static final Palette LILAC = new Palette("lilac", "樱紫",
             0xFFF7F4FF, 0xFFF1EDFC,
             0xFFECE4FF, 0xFFE6DEFA, 0xFFDDD3F5,
             0xFFFDFCFF, 0xFF8E7BE0, 0xFFEFEAFC,
-            0xFF2C2650, 0xFF665F8C, 0xFF8C87AC, 0xFFE4DFF5, 0xFFFDFCFF);
+            0xFF2C2650, 0xFF665F8C, 0xFF8C87AC, 0xFFE4DFF5, 0xFFFDFCFF, false);
     public static final Palette SKY = new Palette("sky", "海盐蓝",
             0xFFF3F9FF, 0xFFEDF5FC,
             0xFFE1EFFA, 0xFFD8E7F7, 0xFFCEDDF2,
             0xFFFBFDFF, 0xFF5E9BD8, 0xFFE6F1FB,
-            0xFF22303F, 0xFF586B80, 0xFF8496AA, 0xFFDCE6F2, 0xFFFBFDFF);
+            0xFF22303F, 0xFF586B80, 0xFF8496AA, 0xFFDCE6F2, 0xFFFBFDFF, false);
     public static final Palette AMBER = new Palette("amber", "暖杏",
             0xFFFFF9F2, 0xFFFDF3E8,
             0xFFFDEDDC, 0xFFFBE4CE, 0xFFF7D9BE,
             0xFFFFFCF8, 0xFFE08F45, 0xFFFBEFE2,
-            0xFF3A2C1E, 0xFF7A6450, 0xFFA08B76, 0xFFF0E3D4, 0xFFFFFCF8);
+            0xFF3A2C1E, 0xFF7A6450, 0xFFA08B76, 0xFFF0E3D4, 0xFFFFFCF8, false);
     public static final Palette DUSK = new Palette("dusk", "暮色紫",
             0xFFF5F3FB, 0xFFEFECF8,
             0xFFE7E2F5, 0xFFE0D9F0, 0xFFD7CFEA,
             0xFFFCFBFF, 0xFF8B7CD8, 0xFFEEEAF9,
-            0xFF2B2848, 0xFF66618A, 0xFF8C87AA, 0xFFE2DEF2, 0xFFFCFBFF);
+            0xFF2B2848, 0xFF66618A, 0xFF8C87AA, 0xFFE2DEF2, 0xFFFCFBFF, false);
+    public static final Palette NIGHT = new Palette("night", "暮夜紫",
+            0xFF1B1B2E, 0xFF14141F,
+            0xFF2A2342, 0xFF1F2138, 0xFF17182A,
+            0xF0242438, 0xFFC0A6F5, 0xFF2E2942,
+            0xFFF3F1FA, 0xFFA9A6C4, 0xFF7C7996, 0xFF34314E, 0xFF191927, true);
 
-    public static final Palette[] ALL = {PINK, MINT, LILAC, SKY, AMBER, DUSK};
+    public static final Palette[] ALL = {PINK, MINT, LILAC, SKY, AMBER, DUSK, NIGHT};
 
     private Themes() {}
 
