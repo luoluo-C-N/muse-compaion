@@ -69,11 +69,8 @@ public class PetService extends AccessibilityService {
     private TextView bubbleTime;
     private WindowManager.LayoutParams petParams;
     private FrameLayout menuView;
-    // 让她出声：系统 TTS 本机合成，不联网、不发第三方
-    private android.speech.tts.TextToSpeech tts;
-    private boolean ttsReady = false;
-    private android.media.MediaPlayer ttsPlayer;
-    private volatile int ttsGen = 0;   // 在线 TTS 代次：新一句顶掉旧的，迟到音频不播
+    // 让她出声：合成与播放交给 SpeechOut，服务只管「该不该念」
+    private SpeechOut voice;
     private LinearLayout bubbleView;
     private TextView bubbleText;
     private EditText replyEdit;
@@ -98,6 +95,9 @@ public class PetService extends AccessibilityService {
     private IconView micSendIcon;
     private LinearLayout bubbleCards;
     private FrameLayout micCircle;
+    // 悬浮层听写：系统 SpeechRecognizer，结果只填进「回她一句」，不自动发送
+    private android.speech.SpeechRecognizer overlaySpeech;
+    private boolean overlayListening = false;
     private int bubbleBaseY = -1;
     private View thinkingView;
     private Runnable thinkingHide;
@@ -167,7 +167,7 @@ public class PetService extends AccessibilityService {
         super.onDestroy();
     }
 
-    /** 让她出声：懒加载系统 TTS（只在开关打开后才会初始化）。 */
+    /** 让她出声：懒加载朗读器（只在开关打开后才会初始化）。 */
     private void speak(String text) { speakInternal(text, false); }
 
     /** 试听用：跳过静音/夜间等限制，直接念一句。 */
@@ -184,92 +184,8 @@ public class PetService extends AccessibilityService {
             if (System.currentTimeMillis() < prefs.mutedUntil()) return;
             if (prefs.isNightQuietNow()) return;   // 夜里小声陪，不出声
         }
-        if ("online".equals(prefs.ttsMode())) {
-            speakOnline(text);
-            return;
-        }
-        speakSystem(text);
-    }
-
-    /** 系统自带 TTS：本机合成、不联网。 */
-    private void speakSystem(String text) {
-        try {
-            if (tts == null) {
-                tts = new android.speech.tts.TextToSpeech(this, status -> {
-                    if (status != android.speech.tts.TextToSpeech.SUCCESS) { ttsReady = false; return; }
-                    try {
-                        tts.setLanguage(java.util.Locale.CHINA);
-                        ttsReady = true;
-                    } catch (Exception ignored) { ttsReady = false; }
-                });
-            }
-            if (ttsReady) tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "muse");
-        } catch (Exception ignored) {}
-    }
-
-    /** 在线 TTS：按 OpenAI 兼容的 /v1/audio/speech 请求，拿回 mp3 本地播放。失败自动退回系统 TTS。 */
-    private void speakOnline(String text) {
-        final String endpoint = prefs.ttsEndpoint();
-        if (endpoint == null || endpoint.isEmpty()) { speakSystem(text); return; }
-        // Key 不能明文走 http：只允许 https，本机/局域网调试地址除外
-        String ep = endpoint.trim().toLowerCase(java.util.Locale.ROOT);
-        boolean local = ep.startsWith("http://127.0.0.1") || ep.startsWith("http://localhost")
-                || ep.startsWith("http://192.168.") || ep.startsWith("http://10.");
-        if (!ep.startsWith("https://") && !local) { speakSystem(text); return; }
-        final String key = prefs.ttsKey(), model = prefs.ttsModel(), voice = prefs.ttsVoice();
-        final int gen = ++ttsGen;
-        new Thread(() -> {
-            try {
-                byte[] audio = fetchTts(endpoint, key, model, voice, text);
-                if (gen != ttsGen) return;   // 已有更新的一句，旧音频丢弃
-                if (audio == null || audio.length == 0) {
-                    handler.post(() -> { if (gen == ttsGen) speakSystem(text); });
-                    return;
-                }
-                java.io.File f = new java.io.File(getCacheDir(), "muse_tts.mp3");
-                try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) { out.write(audio); }
-                handler.post(() -> { if (gen == ttsGen) playAudioFile(f); else f.delete(); });
-            } catch (Exception e) {
-                handler.post(() -> { if (gen == ttsGen) speakSystem(text); });   // 在线失败别哑掉
-            }
-        }).start();
-    }
-
-    private static byte[] fetchTts(String endpoint, String key, String model, String voice, String text) throws Exception {
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(endpoint).openConnection();
-        try {
-            c.setRequestMethod("POST");
-            c.setConnectTimeout(10000);
-            c.setReadTimeout(20000);
-            c.setRequestProperty("Content-Type", "application/json");
-            if (key != null && !key.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + key);
-            c.setDoOutput(true);
-            byte[] body = TtsRequest.body(model, voice, text).getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            try (java.io.OutputStream out = c.getOutputStream()) { out.write(body); }
-            int code = c.getResponseCode();
-            if (code >= 400) return null;
-            try (java.io.InputStream in = c.getInputStream()) {
-                java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-                byte[] tmp = new byte[8192];
-                int n;
-                while ((n = in.read(tmp)) > 0) { buf.write(tmp, 0, n); if (buf.size() > 10 * 1024 * 1024) return null; }
-                return buf.toByteArray();
-            }
-        } finally {
-            c.disconnect();
-        }
-    }
-
-    private void playAudioFile(java.io.File f) {
-        try {
-            if (ttsPlayer != null) { try { ttsPlayer.release(); } catch (Exception ignored) {} ttsPlayer = null; }
-            ttsPlayer = new android.media.MediaPlayer();
-            ttsPlayer.setDataSource(f.getAbsolutePath());
-            ttsPlayer.setOnCompletionListener(mp -> { try { mp.release(); } catch (Exception ignored) {} if (ttsPlayer == mp) ttsPlayer = null; f.delete(); });
-            ttsPlayer.setOnErrorListener((mp, what, extra) -> { f.delete(); return true; });
-            ttsPlayer.prepare();
-            ttsPlayer.start();
-        } catch (Exception ignored) { f.delete(); }
+        if (voice == null) voice = new SpeechOut(this, prefs, handler);
+        voice.speak(text);
     }
 
     /** 录屏备用采集：和主路线同一套门槛，失败即不看。 */
@@ -277,15 +193,9 @@ public class PetService extends AccessibilityService {
         PetService s = instance;
         if (s == null || s.prefs == null) return false;
         try {
-            if (s.prefs.paused()) return false;
-            if (System.currentTimeMillis() < s.prefs.mutedUntil()) return false;
-            KeyguardManager km = (KeyguardManager) s.getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) return false;
-            if (s.isKeyboardVisible()) return false;
-            if (s.hasSensitiveNode()) return false;
             String pkg = s.foregroundPkg;
-            if (pkg == null || pkg.isEmpty() || s.prefs.isBlacklisted(pkg) || s.isSystemUi(pkg)) return false;
-            return true;
+            return SensitivityGate.allowed(s.prefs.paused(), s.mutedNow(), s.keyguardLocked(),
+                    pkg, s.isBlacklistedPkg(pkg), s.isKeyboardVisible(), s.hasSensitiveNode());
         } catch (Exception e) { return false; }
     }
     static String projectionPkg() {
@@ -328,8 +238,9 @@ public class PetService extends AccessibilityService {
         removeView(petView); petView = null; petImage = null;
         removeView(menuView); menuView = null;
         removeView(bubbleView); bubbleView = null; bubbleCards = null; talking = false;
-        if (tts != null) { try { tts.stop(); tts.shutdown(); } catch (Exception ignored) {} tts = null; ttsReady = false; }
-        if (ttsPlayer != null) { try { ttsPlayer.release(); } catch (Exception ignored) {} ttsPlayer = null; }
+        if (voice != null) { voice.release(); voice = null; }
+        if (overlaySpeech != null) { try { overlaySpeech.destroy(); } catch (Exception ignored) {} overlaySpeech = null; }
+        overlayListening = false;
         removeView(thinkingView); thinkingView = null;
         // 旧实例迟到的 cleanup 不要把新实例的在线状态误报为离线
         if (wasCurrent && prefs != null) Api.postState(prefs, false);
@@ -367,10 +278,13 @@ public class PetService extends AccessibilityService {
     }
 
     // 小人尺寸三档：小=高72dp(默认) 中=88 大=104；窗口比小人宽12dp高16dp
-    private int petImgH() { int s = prefs.petSize(); return s == 2 ? 104 : s == 1 ? 88 : 72; }
+    private int petImgH() {
+        int s = prefs.petSize();
+        return s == 2 ? Dimens.PET_H_L : s == 1 ? Dimens.PET_H_M : Dimens.PET_H_S;
+    }
     private int petImgW() { return petImgH() * 3 / 4; }
-    private int petW() { return petImgW() + 12; }
-    private int petH() { return petImgH() + 16; }
+    private int petW() { return petImgW() + Dimens.PET_W_EXTRA; }
+    private int petH() { return petImgH() + Dimens.PET_H_EXTRA; }
 
     /** 「她」页改大小后即时生效。 */
     public static void applyPetSize() {
@@ -393,10 +307,16 @@ public class PetService extends AccessibilityService {
         });
     }
 
+    /** 从主界面触发「隐藏一会」：把悬浮小人收回半隐藏态，和扇形菜单里的隐藏同一个效果。 */
+    public static void hidePetBriefly() {
+        PetService s = instance;
+        if (s != null) s.handler.post(s::shrinkPet);
+    }
+
     private void showPet() {
         if (petView != null && petView.isAttachedToWindow()) return;
         petView = new FrameLayout(this);
-        petView.setElevation(dp(8));
+        petView.setElevation(dp(Dimens.PET_ELEVATION));
 
         petImage = new ImageView(this);
         petImage.setContentDescription("Muse 小宠物");
@@ -411,9 +331,10 @@ public class PetService extends AccessibilityService {
         GradientDrawable dot = new GradientDrawable();
         dot.setShape(GradientDrawable.OVAL);
         dot.setColor(0xFF7ED6A5);
-        dot.setStroke(dp(2), Color.WHITE);
+        dot.setStroke(dp(Dimens.PET_DOT_STROKE), Color.WHITE);
         petStatusDot.setBackground(dot);
-        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(13), dp(13));
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
+                dp(Dimens.PET_DOT_SIZE), dp(Dimens.PET_DOT_SIZE));
         dlp.gravity = Gravity.TOP | Gravity.END;
         dlp.topMargin = dp(4); dlp.rightMargin = dp(1);
         petView.addView(petStatusDot, dlp);
@@ -979,14 +900,20 @@ public class PetService extends AccessibilityService {
         double vWeight = (cy < dp(200) || cy > sh - dp(200)) ? 1.3 : 0.85;
         double centerDeg = Math.toDegrees(Math.atan2(vy * vWeight, hx));
 
-        int safeL = dp(8), safeT = dp(36), safeR = sw - dp(8), safeB = sh - dp(28);
-        int labelW = dp(88), labelH = dp(26), circleD = dp(64);
-        // 弧半径160起（对齐 ui-study 的目标值），装不下就逐档缩小；
-        // 角度按目标钮中心距 96dp 反算，圆变大后仍然不挤
+        int safeL = dp(Dimens.MENU_SAFE_L), safeT = dp(Dimens.MENU_SAFE_T);
+        int safeR = sw - dp(Dimens.MENU_SAFE_R), safeB = sh - dp(Dimens.MENU_SAFE_B);
+        int labelW = dp(Dimens.MENU_LABEL_W), labelH = dp(Dimens.MENU_LABEL_H);
+        int circleD = dp(Dimens.MENU_CIRCLE);
+        // 弧半径从 MENU_ARC_R0 起，装不下就逐档缩小；
+        // 角度按目标钮中心距反算，圆变大后仍然不挤
         double[] chosenAngles = null;
         int[][] chosenRects = null; // 每钮: circleX,circleY,labelX,labelY
-        for (int radiusDp : new int[]{160, 148, 136, 124, 112}) {
-            double step = Math.toDegrees(2 * Math.asin(Math.min(1.0, 96.0 / (2.0 * radiusDp))));
+        int[] arcSteps = {
+                Dimens.MENU_ARC_R0, Dimens.MENU_ARC_R0 - 12, Dimens.MENU_ARC_R0 - 24,
+                Dimens.MENU_ARC_R0 - 36, Dimens.MENU_ARC_R0 - 48};
+        for (int radiusDp : arcSteps) {
+            double step = Math.toDegrees(2 * Math.asin(
+                    Math.min(1.0, Dimens.MENU_GAP / (2.0 * radiusDp))));
             double[] angles = new double[4];
             int[][] rects = new int[4][4];
             int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = 0, maxY = 0;
@@ -995,8 +922,8 @@ public class PetService extends AccessibilityService {
                 double rad = Math.toRadians(angles[i]);
                 int ccx = cx + (int) (Math.cos(rad) * dp(radiusDp));
                 int ccy = cy + (int) (Math.sin(rad) * dp(radiusDp));
-                int lx = ccx + (int) (Math.cos(rad) * dp(52)) - labelW / 2;
-                int ly = ccy + (int) (Math.sin(rad) * dp(52)) - labelH / 2;
+                int lx = ccx + (int) (Math.cos(rad) * dp(Dimens.MENU_LABEL_OFFSET)) - labelW / 2;
+                int ly = ccy + (int) (Math.sin(rad) * dp(Dimens.MENU_LABEL_OFFSET)) - labelH / 2;
                 rects[i] = new int[]{ccx - circleD / 2, ccy - circleD / 2, lx, ly};
                 minX = Math.min(minX, Math.min(rects[i][0], lx));
                 minY = Math.min(minY, Math.min(rects[i][1], ly));
@@ -1051,11 +978,12 @@ public class PetService extends AccessibilityService {
             FrameLayout circle = new FrameLayout(this);
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(active ? 0xFFB79CED : Color.WHITE); // 纯白无描边，激活才填充
+            bg.setColor(active ? Themes.byKey(prefs.themeKey()).accent : Color.WHITE); // 纯白无描边，激活才填充主题色
             circle.setBackground(bg);
-            circle.setElevation(dp(5));
+            circle.setElevation(dp(Dimens.MENU_ELEVATION));
             IconView icon = new IconView(this, (Integer) d[0], active ? Color.WHITE : 0xFF4A3A75);
-            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(26), dp(26));
+            FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
+                    dp(Dimens.MENU_ICON), dp(Dimens.MENU_ICON));
             ilp.gravity = Gravity.CENTER;
             circle.addView(icon, ilp);
             circle.setClickable(true);
@@ -1065,7 +993,7 @@ public class PetService extends AccessibilityService {
             circle.setLayoutParams(clp);
             TextView lab = new TextView(this);
             lab.setText((String) d[1]);
-            lab.setTextSize(15);
+            lab.setTextSize(Dimens.MENU_LABEL_SP);
             lab.setIncludeFontPadding(false);
             lab.setSingleLine(true);
             lab.setGravity(Gravity.CENTER);
@@ -1177,15 +1105,16 @@ public class PetService extends AccessibilityService {
         FrameLayout wrap = new FrameLayout(this);
         TextView card = new TextView(this);
         card.setText(text);
-        card.setTextSize(17);
+        card.setTextSize(Dimens.OV_BUBBLE_SP);
         card.setTextColor(0xFF333340);
         card.setLineSpacing(0, 1.4f);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.WHITE);
-        bg.setCornerRadius(dp(24));
+        bg.setCornerRadius(dp(Dimens.OV_BUBBLE_RX));
         card.setBackground(bg);
         card.setElevation(dp(3));
-        card.setPadding(dp(18), dp(14), dp(18), dp(14));
+        card.setPadding(dp(Dimens.OV_BUBBLE_PAD_H), dp(Dimens.OV_BUBBLE_PAD_V),
+                dp(Dimens.OV_BUBBLE_PAD_H), dp(Dimens.OV_BUBBLE_PAD_V));
         card.setClickable(true); // 点卡本身不消失，点外面才消失
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                 cardW, FrameLayout.LayoutParams.WRAP_CONTENT);
@@ -1199,9 +1128,11 @@ public class PetService extends AccessibilityService {
             tbg.setCornerRadius(dp(2));
             tail.setBackground(tbg);
             tail.setRotation(45f);
-            FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(dp(12), dp(12));
+            FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
+                    dp(Dimens.OV_TAIL_SIZE), dp(Dimens.OV_TAIL_SIZE));
             tlp.gravity = Gravity.BOTTOM | (petOnLeft ? Gravity.END : Gravity.START);
-            if (petOnLeft) tlp.rightMargin = dp(30); else tlp.leftMargin = dp(30);
+            if (petOnLeft) tlp.rightMargin = dp(Dimens.OV_TAIL_INSET);
+            else tlp.leftMargin = dp(Dimens.OV_TAIL_INSET);
             wrap.addView(tail, tlp);
         }
         bubbleText = card;
@@ -1245,7 +1176,7 @@ public class PetService extends AccessibilityService {
             prefs.setLastLine(text);
             PetWidget.updateAll(this);
             int sw = getResources().getDisplayMetrics().widthPixels;
-            int cardW = (int) (sw * 0.72); // 屏宽70-75%
+            int cardW = (int) (sw * Dimens.OV_BUBBLE_W_PCT / 100.0); // 屏宽约七成
             talking = true;
             updatePetState();
             applyEmotionMotion(talkingEmotion);
@@ -1261,7 +1192,7 @@ public class PetService extends AccessibilityService {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = dp(8);
+                lp.topMargin = dp(Dimens.OV_BUBBLE_GAP);
                 card.setLayoutParams(lp);
                 card.setAlpha(0f);
                 card.setTranslationY(dp(8));
@@ -1300,30 +1231,33 @@ public class PetService extends AccessibilityService {
             bar.setGravity(Gravity.CENTER_VERTICAL);
             GradientDrawable barBg = new GradientDrawable();
             barBg.setColor(Color.WHITE);
-            barBg.setCornerRadius(dp(26));
+            barBg.setCornerRadius(dp(Dimens.OV_BAR_RX));
             bar.setBackground(barBg);
             bar.setElevation(dp(3));
-            bar.setPadding(dp(8), dp(6), dp(6), dp(6));
+            bar.setPadding(dp(Dimens.OV_BAR_PAD_L), dp(Dimens.OV_BAR_PAD_V),
+                    dp(Dimens.OV_BAR_PAD_V), dp(Dimens.OV_BAR_PAD_V));
             bar.setClickable(true);
             LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-            barLp.topMargin = dp(10);
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(Dimens.OV_BAR_H));
+            barLp.topMargin = dp(Dimens.OV_BAR_GAP);
             bar.setLayoutParams(barLp);
 
             FrameLayout home = new FrameLayout(this);
             IconView homeIcon = new IconView(this, IconView.HOME, 0xFF4A3A75);
-            FrameLayout.LayoutParams hiLp = new FrameLayout.LayoutParams(dp(24), dp(24));
+            FrameLayout.LayoutParams hiLp = new FrameLayout.LayoutParams(
+                    dp(Dimens.OV_BAR_ICON), dp(Dimens.OV_BAR_ICON));
             hiLp.gravity = Gravity.CENTER;
             home.addView(homeIcon, hiLp);
             home.setClickable(true);
-            home.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(40)));
+            home.setLayoutParams(new LinearLayout.LayoutParams(
+                    dp(Dimens.OV_BAR_HOME_W), dp(Dimens.OV_BAR_HOME_H)));
             home.setOnClickListener(v -> { hideBubble(); openMain(); });
             bar.addView(home);
 
             replyEdit = new EditText(this);
             replyEdit.setHint("回她一句");
             replyEdit.setHintTextColor(0xFFB8A6C9);
-            replyEdit.setTextSize(16);
+            replyEdit.setTextSize(Dimens.OV_REPLY_SP);
             replyEdit.setTextColor(0xFF333340);
             replyEdit.setSingleLine(true);
             replyEdit.setImeOptions(EditorInfo.IME_ACTION_SEND);
@@ -1367,17 +1301,18 @@ public class PetService extends AccessibilityService {
             mb.setColor(0xFFF1EEF6);
             micCircle.setBackground(mb);
             micSendIcon = new IconView(this, IconView.MIC, 0xFF4A3A75);
-            FrameLayout.LayoutParams miLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+            FrameLayout.LayoutParams miLp = new FrameLayout.LayoutParams(
+                    dp(Dimens.OV_MIC_ICON), dp(Dimens.OV_MIC_ICON));
             miLp.gravity = Gravity.CENTER;
             micCircle.addView(micSendIcon, miLp);
             micCircle.setClickable(true);
-            micCircle.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+            micCircle.setLayoutParams(new LinearLayout.LayoutParams(
+                    dp(Dimens.OV_MIC_SIZE), dp(Dimens.OV_MIC_SIZE)));
             micCircle.setOnClickListener(v -> {
                 if (replyEdit != null && replyEdit.getText().toString().trim().length() > 0) {
                     sendReply();
                 } else {
-                    if (bubbleText != null) bubbleText.setText("语音还没做好，先打字陪我");
-                    scheduleBubbleHide(30_000);
+                    startOverlayDictation();
                 }
             });
             bar.addView(micCircle);
@@ -1404,6 +1339,68 @@ public class PetService extends AccessibilityService {
                     .setInterpolator(new DecelerateInterpolator()).start();
             scheduleBubbleHide(30_000);
         });
+    }
+
+    /**
+     * 悬浮层听写：用系统 SpeechRecognizer，结果只填进「回她一句」，不自动发送。
+     * 系统听写可能走云端（取决于机型），这里不额外保存识别结果。
+     */
+    private void startOverlayDictation() {
+        if (overlayListening && overlaySpeech != null) {
+            try { overlaySpeech.stopListening(); } catch (Exception ignored) {}
+            overlayListening = false;
+            if (bubbleText != null) bubbleText.setText("好，不听了。");
+            return;
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (bubbleText != null) bubbleText.setText("没有麦克风权限。去「她」页开一下，或者直接打字。");
+            scheduleBubbleHide(20_000);
+            return;
+        }
+        if (overlaySpeech == null) {
+            overlaySpeech = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            overlaySpeech.setRecognitionListener(new android.speech.RecognitionListener() {
+                @Override public void onReadyForSpeech(android.os.Bundle b) {}
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float v) {}
+                @Override public void onBufferReceived(byte[] b) {}
+                @Override public void onEndOfSpeech() { overlayListening = false; }
+                @Override public void onError(int error) {
+                    overlayListening = false;
+                    if (bubbleText != null) bubbleText.setText("没听清，再说一次吧。");
+                    scheduleBubbleHide(12_000);
+                }
+                @Override public void onResults(android.os.Bundle results) {
+                    overlayListening = false;
+                    java.util.ArrayList<String> list = results.getStringArrayList(
+                            android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (list != null && !list.isEmpty() && replyEdit != null) {
+                        replyEdit.setText(list.get(0));
+                        replyEdit.setSelection(replyEdit.getText().length());
+                        if (bubbleText != null) bubbleText.setText("听到了，点右边的箭头发给我。");
+                    }
+                    scheduleBubbleHide(40_000);
+                }
+                @Override public void onPartialResults(android.os.Bundle b) {}
+                @Override public void onEvent(int i, android.os.Bundle b) {}
+            });
+        }
+        try {
+            android.content.Intent intent = new android.content.Intent(
+                    android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            overlaySpeech.startListening(intent);
+            overlayListening = true;
+            if (bubbleText != null) bubbleText.setText("在听，说完会自动填进来…");
+            scheduleBubbleHide(25_000);
+        } catch (Exception e) {
+            overlayListening = false;
+            if (bubbleText != null) bubbleText.setText("这台手机没有可用的语音识别，先打字陪我吧。");
+            scheduleBubbleHide(15_000);
+        }
     }
 
     private void scheduleBubbleHide(long delayMs) {
@@ -1493,15 +1490,10 @@ public class PetService extends AccessibilityService {
     private void maybeCapture() {
         if (System.currentTimeMillis() < uploadBackoffUntil) return;
         if (prefs.token().isEmpty()) return;
-        if (prefs.paused()) return;
-        if (System.currentTimeMillis() < prefs.mutedUntil()) return;
-        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-        if (km != null && km.isKeyguardLocked()) return;
         String pkg = foregroundPkg;
-        if (pkg == null || pkg.isEmpty() || prefs.isBlacklisted(pkg)) return;
-        if (isSystemUi(pkg)) return;      // 系统界面不看
-        if (isKeyboardVisible()) return;  // 键盘弹出=正在打字，不看不打扰
-        if (hasSensitiveNode()) return;   // 密码框/卡号/身份证/验证码不看
+        // 门槛统一问 SensitivityGate：暂停/免打扰/锁屏、黑名单/系统页/打字/密码框，任一不过就不看
+        if (!SensitivityGate.allowed(prefs.paused(), mutedNow(), keyguardLocked(),
+                pkg, isBlacklistedPkg(pkg), isKeyboardVisible(), hasSensitiveNode())) return;
 
         takeScreenshot(Display.DEFAULT_DISPLAY, bg, new TakeScreenshotCallback() {
             @Override
@@ -1533,24 +1525,27 @@ public class PetService extends AccessibilityService {
     /** 截图异步落地前的复核：页面还是那个页面、没锁屏、没有敏感内容，才算安全。 */
     private boolean stillSafeToKeep(String expectedPkg) {
         try {
-            if (prefs.paused()) return false;
-            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) return false;
             String now = foregroundPkg;
-            if (now == null || now.isEmpty() || !now.equals(expectedPkg)) return false;
-            if (prefs.isBlacklisted(now) || isSystemUi(now)) return false;
-            if (hasSensitiveNode()) return false;
-            return true;
+            return SensitivityGate.stillSame(expectedPkg, now,
+                    prefs.paused(), mutedNow(), keyguardLocked(),
+                    isBlacklistedPkg(now), isKeyboardVisible(), hasSensitiveNode());
         } catch (Exception e) {
             return false;
         }
     }
 
-    private boolean isSystemUi(String pkg) {
-        return pkg.startsWith("com.android.systemui")
-                || pkg.equals("com.android.settings")
-                || pkg.contains("packageinstaller")
-                || pkg.contains("permissioncontroller");
+    /** 免打扰是否还在生效。 */
+    private boolean mutedNow() { return System.currentTimeMillis() < prefs.mutedUntil(); }
+
+    /** 锁屏时一眼都不看。 */
+    private boolean keyguardLocked() {
+        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isKeyguardLocked();
+    }
+
+    /** 用户把这一页拉黑了。 */
+    private boolean isBlacklistedPkg(String pkg) {
+        return pkg != null && !pkg.isEmpty() && prefs.isBlacklisted(pkg);
     }
 
     private boolean isKeyboardVisible() {

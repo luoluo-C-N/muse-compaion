@@ -181,12 +181,13 @@ public class MainActivity extends Activity {
         b.setStateListAnimator(null);   // 去掉系统默认的按下抬高阴影
         b.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x22000000),
-                sticker(bg, 12, pal.rule), null));
-        b.setPadding(dp(12), dp(6), dp(12), dp(6));
-        b.setMinHeight(dp(40));
+                sticker(bg, Dimens.BTN_RX, pal.rule), null));
+        b.setPadding(dp(Dimens.BTN_PAD_H), dp(Dimens.BTN_PAD_V),
+                dp(Dimens.BTN_PAD_H), dp(Dimens.BTN_PAD_V));
+        b.setMinHeight(dp(Dimens.BTN_MIN_H));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(8);
+        lp.topMargin = dp(Dimens.BTN_GAP_TOP);
         b.setLayoutParams(lp);
         return b;
     }
@@ -195,35 +196,35 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         if (pal.dark) {
-            // 暗色：玻璃卡（一点描边 + 低阴影）
+            // 暗色：发丝边卡（无阴影，层次靠 1px 描边与背景明度差）
             GradientDrawable g = new GradientDrawable();
             g.setColor(pal.card);
-            g.setCornerRadius(dp(20));
+            g.setCornerRadius(dp(Dimens.CARD_RX));
             g.setStroke(dp(1), pal.rule);
             l.setBackground(g);
-            l.setElevation(dp(1));
         } else {
-            l.setBackground(rounded(pal.card, 20));
-            l.setElevation(dp(2));
+            l.setBackground(rounded(pal.card, Dimens.CARD_RX));
+            l.setElevation(dp(1));
         }
         try { l.setOutlineSpotShadowColor(0x33A78FD0); } catch (Exception ignored) {}
-        l.setPadding(dp(18), dp(16), dp(18), dp(16));
+        l.setPadding(dp(Dimens.CARD_PAD_H), dp(Dimens.CARD_PAD_V),
+                dp(Dimens.CARD_PAD_H), dp(Dimens.CARD_PAD_V));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(16);
+        lp.topMargin = dp(Dimens.CARD_GAP);
         l.setLayoutParams(lp);
         return l;
     }
 
     private TextView sectionTitle(String s) {
-        return text(s, 15, pal.textMuted, true);
+        return text(s, Dimens.SECTION_SP, pal.textMuted, true);
     }
 
     /** 卡外分组小标题（参考实现：15sp 灰色，放在卡片上方）。 */
     private TextView groupLabel(String s) {
-        TextView t = text(s, 15, pal.textMuted, true);
+        TextView t = text(s, Dimens.GROUP_SP, pal.textMuted, true);
         mood = CompanionState.parse(prefs.companionState(), System.currentTimeMillis());
-        t.setPadding(dp(4), dp(18), 0, 0);
+        t.setPadding(dp(4), dp(Dimens.GROUP_GAP_TOP), 0, 0);
         return t;
     }
 
@@ -231,9 +232,11 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
-        // 一次性把老的默认「奶油粉」迁到夜景主题（用户自己选过的别动）
+        // 一次性把老的默认「奶油粉 / 暮夜紫」迁到新暗色主题（用户自己选过的别动）
         if (!prefs.nightMigrated()) {
-            if ("pink".equals(prefs.themeKey())) prefs.setThemeKey("night");
+            if ("pink".equals(prefs.themeKey()) || "night".equals(prefs.themeKey())) {
+                prefs.setThemeKey("ink_blue");
+            }
             prefs.setNightMigrated(true);
         }
         pal = Themes.byKey(prefs.themeKey());
@@ -359,15 +362,17 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(0x00000000); // 透明，露出下面滑动的选中胶囊
-        bar.setPadding(dp(10), dp(6), dp(10), dp(8));
+        bar.setPadding(dp(Dimens.TAB_BAR_PAD_H), dp(Dimens.TAB_BAR_PAD_TOP),
+                dp(Dimens.TAB_BAR_PAD_H), dp(Dimens.TAB_BAR_PAD_BOTTOM));
         tabBar = bar;
-        // 选中态：图标后面那颗滑动的横向胶囊（54×28dp），切换时滑过去
+        // 选中态：图标后面那颗滑动的横向胶囊，切换时滑过去
         tabMark = new View(this);
         GradientDrawable markBg = new GradientDrawable();
-        markBg.setCornerRadius(dp(14));
+        markBg.setCornerRadius(dp(Dimens.TAB_MARK_H / 2));
         markBg.setColor(pal.accentSoft);
         tabMark.setBackground(markBg);
-        FrameLayout.LayoutParams mkLp = new FrameLayout.LayoutParams(dp(54), dp(28));
+        FrameLayout.LayoutParams mkLp = new FrameLayout.LayoutParams(
+                dp(Dimens.TAB_MARK_W), dp(Dimens.TAB_MARK_H));
         wrap.addView(tabMark, mkLp);
         String[][] tabs = {{"home", "小屋"}, {"memory", "记忆"},
                 {"tasks", "交代"}, {"porch", "门廊"}, {"her", "她"}};
@@ -380,13 +385,15 @@ public class MainActivity extends Activity {
             tab.setPadding(dp(6), dp(4), dp(6), dp(6));
             IconView icon = new IconView(this, tabKinds[i], pal.inkFaint);
             FrameLayout iconWrap = new FrameLayout(this);
-            FrameLayout.LayoutParams iwp = new FrameLayout.LayoutParams(dp(24), dp(24));
+            FrameLayout.LayoutParams iwp = new FrameLayout.LayoutParams(
+                    dp(Dimens.TAB_ICON), dp(Dimens.TAB_ICON));
             iwp.gravity = Gravity.CENTER;
             iconWrap.addView(icon, iwp);
-            iconWrap.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(32)));
+            iconWrap.setLayoutParams(new LinearLayout.LayoutParams(
+                    dp(Dimens.TAB_ICON_W), dp(Dimens.TAB_ICON_H)));
             tab.addView(iconWrap);
             tabIconViews.put(t[0], icon);
-            TextView label = text(t[1], 12, pal.inkMuted, true);
+            TextView label = text(t[1], Dimens.TAB_LABEL_SP, pal.inkMuted, true);
             label.setGravity(Gravity.CENTER);
             label.setIncludeFontPadding(false);
             tab.addView(label);
@@ -419,8 +426,8 @@ public class MainActivity extends Activity {
             if (child.getTag() != null && name.equals(child.getTag())) { target = child; break; }
         }
         if (target == null || target.getWidth() == 0) return;
-        float tx = target.getLeft() + (target.getWidth() - dp(54)) / 2f;
-        float ty = target.getTop() + dp(2);
+        float tx = target.getLeft() + (target.getWidth() - dp(Dimens.TAB_MARK_W)) / 2f;
+        float ty = target.getTop() + dp(Dimens.TAB_MARK_TOP);
         tabMark.animate().cancel();
         if (animate) {
             tabMark.animate().translationX(tx).translationY(ty).setDuration(220).start();
@@ -478,14 +485,18 @@ public class MainActivity extends Activity {
         chatDrawer = new LinearLayout(this);
         chatDrawer.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable drawerBg = new GradientDrawable();
-        drawerBg.setColor(pal.card);
-        drawerBg.setCornerRadii(new float[]{dp(24), dp(24), dp(24), dp(24), 0, 0, 0, 0});
+        drawerBg.setColor(pal.cardGlass(pal.pageBottom));   // 抽屉要透出舞台背景，只有这种浮层用玻璃色
+        drawerBg.setCornerRadii(new float[]{
+                dp(Dimens.CHAT_DRAWER_RX), dp(Dimens.CHAT_DRAWER_RX),
+                dp(Dimens.CHAT_DRAWER_RX), dp(Dimens.CHAT_DRAWER_RX), 0, 0, 0, 0});
         chatDrawer.setBackground(drawerBg);
         chatDrawer.setElevation(dp(8));
-        chatDrawer.setPadding(dp(16), dp(8), dp(16), dp(6));
+        chatDrawer.setPadding(dp(Dimens.CHAT_DRAWER_PAD_H), dp(Dimens.CHAT_DRAWER_PAD_TOP),
+                dp(Dimens.CHAT_DRAWER_PAD_H), dp(Dimens.CHAT_DRAWER_PAD_BOTTOM));
         View handle = new View(this);
-        handle.setBackground(rounded(pal.accentSoft, 3));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(44), dp(5));
+        handle.setBackground(rounded(pal.accentSoft, Dimens.CHAT_HANDLE_RX));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                dp(Dimens.CHAT_HANDLE_W), dp(Dimens.CHAT_HANDLE_H));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         handle.setLayoutParams(hlp);
         handle.setOnTouchListener(this::onDrawerHandleTouch);
@@ -493,26 +504,29 @@ public class MainActivity extends Activity {
         LinearLayout drawerHead = new LinearLayout(this);
         drawerHead.setOrientation(LinearLayout.HORIZONTAL);
         drawerHead.setGravity(Gravity.CENTER_VERTICAL);
-        TextView drawerTitle = text("聊天记录", 15, pal.ink, true);
+        TextView drawerTitle = text("聊天记录", Dimens.CHAT_TITLE_SP, pal.ink, true);
         drawerHead.addView(drawerTitle, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView drawerToggle = text("展开", 13, pal.accent, true);
-        drawerToggle.setPadding(dp(10), dp(6), dp(4), dp(6));
+        TextView drawerToggle = text("展开", Dimens.CHAT_ACTION_SP, pal.accent, true);
+        drawerToggle.setPadding(dp(Dimens.CHAT_ACTION_PAD_L), dp(Dimens.CHAT_ACTION_PAD_V),
+                dp(Dimens.CHAT_ACTION_PAD_R), dp(Dimens.CHAT_ACTION_PAD_V));
         drawerToggle.setOnClickListener(v -> setDrawerState(drawerState == 1 ? 2 : 1, true));
         drawerHead.addView(drawerToggle);
-        TextView drawerClose = text("收起", 13, pal.textMuted, true);
-        drawerClose.setPadding(dp(10), dp(6), dp(4), dp(6));
+        TextView drawerClose = text("收起", Dimens.CHAT_ACTION_SP, pal.textMuted, true);
+        drawerClose.setPadding(dp(Dimens.CHAT_ACTION_PAD_L), dp(Dimens.CHAT_ACTION_PAD_V),
+                dp(Dimens.CHAT_ACTION_PAD_R), dp(Dimens.CHAT_ACTION_PAD_V));
         drawerClose.setOnClickListener(v -> setDrawerState(0, true));
         drawerHead.addView(drawerClose);
         chatDrawer.addView(drawerHead);
         chatSearch = new EditText(this);
         chatSearch.setHint("搜聊天记录…");
-        chatSearch.setTextSize(12);
+        chatSearch.setTextSize(Dimens.CHAT_SEARCH_SP);
         chatSearch.setHintTextColor(pal.inkFaint);
         chatSearch.setTextColor(pal.ink);
         chatSearch.setSingleLine(true);
-        chatSearch.setBackground(sticker(pal.card, 14, pal.rule));
-        chatSearch.setPadding(dp(10), dp(6), dp(10), dp(6));
+        chatSearch.setBackground(sticker(pal.card, Dimens.CHAT_SEARCH_RX, pal.rule));
+        chatSearch.setPadding(dp(Dimens.CHAT_SEARCH_PAD_H), dp(Dimens.CHAT_SEARCH_PAD_V),
+                dp(Dimens.CHAT_SEARCH_PAD_H), dp(Dimens.CHAT_SEARCH_PAD_V));
         chatSearch.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
             public void onTextChanged(CharSequence c, int a, int b, int d) {
@@ -534,7 +548,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, dp(1));
         dlp.gravity = Gravity.BOTTOM;
-        dlp.bottomMargin = dp(118);
+        dlp.bottomMargin = dp(Dimens.CHAT_BOTTOM_RESERVE);
         chatDrawer.setLayoutParams(dlp);
         chatDrawer.setVisibility(View.GONE);
         page.addView(chatDrawer);
@@ -542,33 +556,36 @@ public class MainActivity extends Activity {
         // 底部：引导条 + 问候语（去气泡框）+ 通栏胶囊输入
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(dp(16), dp(6), dp(16), dp(10));
-        guideBar = text("", 13, pal.ink, false);
+        bottom.setPadding(dp(Dimens.CHAT_BOTTOM_PAD_H), dp(Dimens.CHAT_BOTTOM_PAD_TOP),
+                dp(Dimens.CHAT_BOTTOM_PAD_H), dp(Dimens.CHAT_BOTTOM_PAD_BOTTOM));
+        guideBar = text("", Dimens.CHAT_GUIDE_SP, pal.ink, false);
         guideBar.setGravity(Gravity.CENTER);
-        guideBar.setBackground(rounded(pal.accentSoft, 14));
-        guideBar.setPadding(dp(10), dp(7), dp(10), dp(7));
+        guideBar.setBackground(rounded(pal.accentSoft, Dimens.CHAT_GUIDE_RX));
+        guideBar.setPadding(dp(Dimens.CHAT_GUIDE_PAD_H), dp(Dimens.CHAT_GUIDE_PAD_V),
+                dp(Dimens.CHAT_GUIDE_PAD_H), dp(Dimens.CHAT_GUIDE_PAD_V));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        glp.bottomMargin = dp(8);
+        glp.bottomMargin = dp(Dimens.CHAT_GUIDE_GAP);
         guideBar.setLayoutParams(glp);
         guideBar.setVisibility(View.GONE);
         guideBar.setOnClickListener(v -> switchTab("her"));
         bottom.addView(guideBar);
 
-        greetingLine = text(greetingText(), 17, pal.ink, false);
+        greetingLine = text(greetingText(), Dimens.CHAT_GREETING_SP, pal.ink, false);
         greetingLine.setPadding(dp(4), 0, dp(4), dp(8));
         bottom.addView(greetingLine);
 
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
-        inputRow.setBackground(rounded(Color.WHITE, 27));
+        inputRow.setBackground(rounded(Color.WHITE, Dimens.CHAT_INPUT_RX));
         inputRow.setElevation(dp(3));
-        inputRow.setPadding(dp(18), dp(6), dp(6), dp(6));
+        inputRow.setPadding(dp(Dimens.CHAT_INPUT_PAD_L), dp(Dimens.CHAT_INPUT_PAD_V),
+                dp(Dimens.CHAT_INPUT_PAD_V), dp(Dimens.CHAT_INPUT_PAD_V));
         chatInput = new EditText(this);
         chatInput.setHint("和 Muse 说点什么");
         chatInput.setHintTextColor(pal.inkFaint);
-        chatInput.setTextSize(16);
+        chatInput.setTextSize(Dimens.CHAT_INPUT_SP);
         chatInput.setTextColor(pal.ink);
         chatInput.setSingleLine(true);
         chatInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
@@ -604,17 +621,19 @@ public class MainActivity extends Activity {
         mb.setColor(pal.rule);
         chatMicCircle.setBackground(mb);
         chatMicIcon = new IconView(this, IconView.MIC, pal.textStrong);
-        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(dp(22), dp(22));
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
+                dp(Dimens.CHAT_MIC_ICON), dp(Dimens.CHAT_MIC_ICON));
         mlp.gravity = Gravity.CENTER;
         chatMicCircle.addView(chatMicIcon, mlp);
         chatMicCircle.setClickable(true);
-        chatMicCircle.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
+        chatMicCircle.setLayoutParams(new LinearLayout.LayoutParams(
+                dp(Dimens.CHAT_MIC_SIZE), dp(Dimens.CHAT_MIC_SIZE)));
         chatMicCircle.setOnClickListener(v -> {
             if (chatInput.getText().toString().trim().length() > 0) sendChat();
             else startVoiceInput();
         });
         inputRow.addView(chatMicCircle);
-        inputRow.setMinimumHeight(dp(54));
+        inputRow.setMinimumHeight(dp(Dimens.CHAT_INPUT_MIN_H));
         bottom.addView(inputRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
@@ -626,8 +645,8 @@ public class MainActivity extends Activity {
         glassBall = new FrameLayout(this);
         GradientDrawable ballBg = new GradientDrawable();
         ballBg.setShape(GradientDrawable.OVAL);
-        ballBg.setColor(pal.card);
-        ballBg.setStroke(dp(2), pal.rule);
+        ballBg.setColor(pal.cardGlass(pal.pageTop));        // 玻璃球浮在聊天记录上，保留一点透感
+        ballBg.setStroke(dp(Dimens.GLASS_BALL_STROKE), pal.rule);
         glassBall.setBackground(ballBg);
         glassBall.setElevation(dp(10));
         glassBall.setClickable(true);
@@ -635,10 +654,12 @@ public class MainActivity extends Activity {
         glassPet = new ImageView(this);
         glassPet.setScaleType(ImageView.ScaleType.FIT_CENTER);
         glassPet.setImageResource(R.drawable.pet_idle);
-        FrameLayout.LayoutParams gpet = new FrameLayout.LayoutParams(dp(52), dp(52));
+        FrameLayout.LayoutParams gpet = new FrameLayout.LayoutParams(
+                dp(Dimens.GLASS_BALL_PET), dp(Dimens.GLASS_BALL_PET));
         gpet.gravity = Gravity.CENTER;
         glassBall.addView(glassPet, gpet);
-        FrameLayout.LayoutParams gball = new FrameLayout.LayoutParams(dp(72), dp(72));
+        FrameLayout.LayoutParams gball = new FrameLayout.LayoutParams(
+                dp(Dimens.GLASS_BALL_SIZE), dp(Dimens.GLASS_BALL_SIZE));
         gball.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         glassBall.setLayoutParams(gball);
         glassBall.setVisibility(View.GONE);
@@ -716,9 +737,10 @@ public class MainActivity extends Activity {
         // 玻璃球只在全屏记录时出现，跨在抽屉上沿（一半露在外面）
         if (glassBall != null) {
             if (state == 2) {
-                int drawerTop = sh - dp(118) - target;
+                int drawerTop = sh - dp(Dimens.CHAT_BOTTOM_RESERVE) - target;
                 FrameLayout.LayoutParams bplp = (FrameLayout.LayoutParams) glassBall.getLayoutParams();
-                bplp.topMargin = Math.max(dp(52), drawerTop - dp(36));
+                bplp.topMargin = Math.max(dp(Dimens.GLASS_BALL_MIN_TOP),
+                        drawerTop - dp(Dimens.GLASS_BALL_LIFT));
                 glassBall.setLayoutParams(bplp);
                 if (glassBall.getVisibility() != View.VISIBLE) {
                     glassBall.setVisibility(View.VISIBLE);
@@ -1024,7 +1046,7 @@ public class MainActivity extends Activity {
         row.setGravity(mine ? Gravity.END : Gravity.START);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rlp.topMargin = dp(7);
+        rlp.topMargin = dp(Dimens.BUBBLE_ROW_GAP);
         row.setLayoutParams(rlp);
 
         boolean plain = "plain".equals(prefs.chatStyle());
@@ -1032,24 +1054,28 @@ public class MainActivity extends Activity {
             ImageView avatar = new ImageView(this);
             avatar.setImageResource(R.drawable.pet_idle);
             avatar.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(30), dp(38));
-            alp.rightMargin = dp(6);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                    dp(Dimens.BUBBLE_AVATAR_W), dp(Dimens.BUBBLE_AVATAR_H));
+            alp.rightMargin = dp(Dimens.BUBBLE_AVATAR_GAP);
             avatar.setLayoutParams(alp);
             row.addView(avatar);
         }
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(mine ? Gravity.END : Gravity.START);
-        TextView bubble = text(m.text, plain ? 15 : 14, mine ? pal.ink : pal.textStrong, false);
-        bubble.setMaxWidth(plain ? dp(300) : dp(252));
+        TextView bubble = text(m.text,
+                plain ? Dimens.BUBBLE_PLAIN_TEXT_SP : Dimens.BUBBLE_TEXT_SP,
+                mine ? pal.ink : pal.textStrong, false);
+        bubble.setMaxWidth(dp(plain ? Dimens.BUBBLE_PLAIN_MAX_W : Dimens.BUBBLE_MAX_W));
         if (plain) {
             // 纯文字：不要气泡底，只留文字，像聊天记录摘录
             bubble.setBackground(null);
             bubble.setPadding(dp(2), dp(2), dp(2), dp(2));
         } else {
-            bubble.setBackground(sticker(mine ? pal.accentSoft : pal.card, 12,
+            bubble.setBackground(sticker(mine ? pal.accentSoft : pal.card, Dimens.BUBBLE_RX,
                     mine ? pal.rule : pal.accentSoft));
-            bubble.setPadding(dp(12), dp(8), dp(12), dp(8));
+            bubble.setPadding(dp(Dimens.BUBBLE_PAD_H), dp(Dimens.BUBBLE_PAD_V),
+                    dp(Dimens.BUBBLE_PAD_H), dp(Dimens.BUBBLE_PAD_V));
         }
         if (m.pending) bubble.setAlpha(0.65f);
         if (m.failed) {
@@ -1059,7 +1085,7 @@ public class MainActivity extends Activity {
         col.addView(bubble);
         String meta = fmt.format(new java.util.Date(m.at))
                 + (m.pending ? " · 发送中…" : m.failed ? " · 没发出去，点我重试" : "");
-        TextView time = text(meta, 10, pal.inkFaint, false);
+        TextView time = text(meta, Dimens.BUBBLE_TIME_SP, pal.inkFaint, false);
         time.setPadding(dp(4), dp(2), dp(4), 0);
         col.addView(time);
         row.addView(col);
@@ -1232,19 +1258,20 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16), dp(16), dp(24));
+        root.setPadding(dp(Dimens.PAGE_PAD_H), dp(Dimens.PAGE_PAD_TOP),
+                dp(Dimens.PAGE_PAD_H), dp(Dimens.PAGE_PAD_BOTTOM));
         scroll.addView(root);
-        root.addView(text("她记得的事", 28, pal.textStrong, true));
-        TextView sub = text("只存在这台手机和 Muse 的陪看记录里，不存你的屏幕截图。", 14, pal.textMuted, false);
+        root.addView(text("她记得的事", Dimens.PAGE_TITLE_SP, pal.textStrong, true));
+        TextView sub = text("只存在这台手机和 Muse 的陪看记录里，不存你的屏幕截图。", Dimens.PAGE_SUB_SP, pal.textMuted, false);
         sub.setPadding(0, dp(4), 0, 0);
         root.addView(sub);
         LinearLayout seg = new LinearLayout(this);
         seg.setOrientation(LinearLayout.HORIZONTAL);
-        seg.setBackground(rounded(pal.accentSoft, 22));
-        seg.setPadding(dp(4), dp(4), dp(4), dp(4));
+        seg.setBackground(rounded(pal.accentSoft, Dimens.SEG_RX));
+        seg.setPadding(dp(Dimens.SEG_PAD), dp(Dimens.SEG_PAD), dp(Dimens.SEG_PAD), dp(Dimens.SEG_PAD));
         LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
-        segLp.topMargin = dp(16);
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(Dimens.SEG_H));
+        segLp.topMargin = dp(Dimens.CARD_GAP);
         seg.setLayoutParams(segLp);
         segAll = text("全部", 14, pal.ink, true);
         segHers = text("她主动说的", 14, pal.textMuted, true);
@@ -1254,7 +1281,7 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT, 1f));
             seg.addView(t);
         }
-        segAll.setBackground(rounded(Color.WHITE, 18));
+        segAll.setBackground(rounded(Color.WHITE, Dimens.SEG_THUMB_RX));
         segAll.setOnClickListener(v -> setMemoryFilter("all"));
         segHers.setOnClickListener(v -> setMemoryFilter("hers"));
         root.addView(seg);
@@ -1268,9 +1295,9 @@ public class MainActivity extends Activity {
     private void setMemoryFilter(String f) {
         memoryFilter = f;
         if (segAll != null) {
-            segAll.setBackground("all".equals(f) ? rounded(Color.WHITE, 18) : null);
+            segAll.setBackground("all".equals(f) ? rounded(Color.WHITE, Dimens.SEG_THUMB_RX) : null);
             segAll.setTextColor("all".equals(f) ? pal.ink : pal.textMuted);
-            segHers.setBackground("hers".equals(f) ? rounded(Color.WHITE, 18) : null);
+            segHers.setBackground("hers".equals(f) ? rounded(Color.WHITE, Dimens.SEG_THUMB_RX) : null);
             segHers.setTextColor("hers".equals(f) ? pal.ink : pal.textMuted);
         }
         if (lastHistoryArr != null) renderHistory(lastHistoryArr);
@@ -1333,7 +1360,7 @@ public class MainActivity extends Activity {
         memorySearch.setHintTextColor(pal.inkFaint);
         memorySearch.setTextColor(pal.ink);
         memorySearch.setSingleLine(true);
-        memorySearch.setBackground(sticker(pal.card, 12, pal.rule));
+        memorySearch.setBackground(sticker(pal.card, Dimens.BTN_RX, pal.rule));
         memorySearch.setPadding(dp(12), dp(8), dp(12), dp(8));
         memorySearch.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
@@ -1459,43 +1486,82 @@ public class MainActivity extends Activity {
             return;
         }
         memoryHint.setText("共 " + shown.size() + " 条" + (memoryQuery.isEmpty() ? "" : "（已按「" + memoryQuery + "」筛选）")
-                + "。点右边的 ✕ 可以单独删掉一条。");
-        for (int i = shown.size() - 1; i >= 0; i--) {
+                + "。点右边的 ⋯ 可以改或删掉一条。");
+        for (int i = shown.size() - 1, seq = 0; i >= 0; i--, seq++) {
             JSONObject m = shown.get(i);
             final long id = m.optLong("id", -1);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(8), 0, 0);
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            TextView body = text(m.optString("text", ""), 16, pal.ink, false);
-            col.addView(body);
             long at = m.optLong("at", 0);
-            if (at > 0) {
-                TextView time = text(relativeTime(at), 11, pal.inkFaint, false);
-                time.setPadding(0, dp(2), 0, 0);
-                col.addView(time);
-            }
-            row.addView(col, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView more = text("⋯", 18, pal.inkFaint, true);
-            more.setContentDescription("更多操作");
-            more.setPadding(dp(12), dp(2), dp(2), dp(6));
-            more.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
-                    .setItems(new String[]{"编辑", "删除"}, (d, which) -> {
-                        if (which == 0) editMemory(id, m.optString("text", ""), m.optInt("rev", 0));
-                        else deleteMemory(id);
-                    }).show());
-            row.addView(more);
-            memoryListBox.addView(row);
-            View line = new View(this);
-            line.setBackground(rounded(pal.rule, 1));
-            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-            llp.topMargin = dp(8);
-            memoryListBox.addView(line, llp);
+            memoryListBox.addView(timelineMemoryItem(
+                    m.optString("text", ""),
+                    at > 0 ? relativeTime(at) : "",
+                    () -> new android.app.AlertDialog.Builder(this)
+                            .setItems(new String[]{"编辑", "删除"}, (d, which) -> {
+                                if (which == 0) editMemory(id, m.optString("text", ""), m.optInt("rev", 0));
+                                else deleteMemory(id);
+                            }).show(),
+                    seq == 0, i == 0));
         }
+    }
+
+    /** 记忆时间线的一行：左侧圆点 + 竖线，右侧正文 / 时间 / ⋯。 */
+    private View timelineMemoryItem(String body, String when, Runnable onMore,
+                                    boolean first, boolean last) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(first ? 2 : 0), 0, 0);
+
+        FrameLayout axis = new FrameLayout(this);
+        View line = new View(this);
+        line.setBackgroundColor(pal.rule);
+        FrameLayout.LayoutParams lineLp = new FrameLayout.LayoutParams(
+                dp(1), FrameLayout.LayoutParams.MATCH_PARENT);
+        lineLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lineLp.topMargin = dp(16);
+        line.setLayoutParams(lineLp);
+        if (last) line.setVisibility(View.GONE);
+        axis.addView(line);
+
+        View dot = new View(this);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(pal.card);
+        dotBg.setStroke(dp(2), pal.accent);
+        dot.setBackground(dotBg);
+        FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(dp(9), dp(9));
+        dotLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        dotLp.topMargin = dp(10);
+        dot.setLayoutParams(dotLp);
+        axis.addView(dot);
+
+        LinearLayout.LayoutParams axisLp = new LinearLayout.LayoutParams(
+                dp(18), LinearLayout.LayoutParams.MATCH_PARENT);
+        row.addView(axis, axisLp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(10), 0, 0, dp(18));
+
+        TextView bodyView = text(body, 16, pal.ink, false);
+        bodyView.setLineSpacing(0, 1.25f);
+        col.addView(bodyView);
+
+        LinearLayout metaRow = new LinearLayout(this);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView time = text(when, 11, pal.inkFaint, false);
+        time.setPadding(0, dp(4), 0, 0);
+        metaRow.addView(time, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView more = text("⋯", 16, pal.inkFaint, true);
+        more.setContentDescription("更多操作");
+        more.setPadding(dp(12), 0, dp(2), 0);
+        more.setOnClickListener(v -> onMore.run());
+        metaRow.addView(more);
+        col.addView(metaRow);
+
+        row.addView(col, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
     }
 
     // ---------- 交代页 ----------
@@ -1504,10 +1570,11 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16), dp(16), dp(24));
+        root.setPadding(dp(Dimens.PAGE_PAD_H), dp(Dimens.PAGE_PAD_TOP),
+                dp(Dimens.PAGE_PAD_H), dp(Dimens.PAGE_PAD_BOTTOM));
         scroll.addView(root);
-        root.addView(text("交代的事", 28, pal.textStrong, true));
-        TextView sub = text("跟她说一句，她就记在这里。", 14, pal.textMuted, false);
+        root.addView(text("交代的事", Dimens.PAGE_TITLE_SP, pal.textStrong, true));
+        TextView sub = text("跟她说一句，她就记在这里。", Dimens.PAGE_SUB_SP, pal.textMuted, false);
         sub.setPadding(0, dp(4), 0, 0);
         root.addView(sub);
 
@@ -1523,7 +1590,7 @@ public class MainActivity extends Activity {
         taskInput.setTextSize(14);
         taskInput.setSingleLine(true);
         taskInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        taskInput.setBackground(sticker(pal.card, 18, pal.rule));
+        taskInput.setBackground(sticker(pal.card, Dimens.CARD_RX, pal.rule));
         taskInput.setPadding(dp(14), dp(10), dp(14), dp(10));
         taskInput.setLayoutParams(new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -1634,6 +1701,7 @@ public class MainActivity extends Activity {
         java.util.List<org.json.JSONObject> list = loadTasks();
         if (list.isEmpty()) {
             BoatView boat = new BoatView(this);
+            boat.setColors(pal.accent, pal.inkFaint);
             LinearLayout.LayoutParams boatLp = new LinearLayout.LayoutParams(dp(150), dp(140));
             boatLp.gravity = Gravity.CENTER_HORIZONTAL;
             boatLp.topMargin = dp(48);
@@ -1836,17 +1904,44 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16), dp(16), dp(24));
+        root.setPadding(dp(Dimens.PAGE_PAD_H), dp(Dimens.PAGE_PAD_TOP),
+                dp(Dimens.PAGE_PAD_H), dp(Dimens.PAGE_PAD_BOTTOM));
         scroll.addView(root);
-        root.addView(text("门廊", 28, pal.textStrong, true));
-        TextView sub = text("离线明信片：不联网、不经过任何服务器，把名片编成一段口令，朋友复制过去就能看。", 14, pal.textMuted, false);
+        root.addView(text("门廊", Dimens.PAGE_TITLE_SP, pal.textStrong, true));
+        TextView sub = text("离线明信片：不联网、不经过任何服务器，把名片编成一段口令，朋友复制过去就能看。", Dimens.PAGE_SUB_SP, pal.textMuted, false);
         sub.setPadding(0, dp(4), 0, 0);
         root.addView(sub);
 
-        TextView cardValue = herValueText();
-        cardValue.setText(prefs.cardName());
-        root.addView(settingRow(IconView.PENCIL, "外出名片", "名字 / 一句话 / 标签", cardValue,
-                () -> showCardDialog("外出名片", buildCardEditor())));
+        // 外出名片：直接摆成一张卡，点卡片就能改
+        LinearLayout nameCard = card();
+        nameCard.setClickable(true);
+        TextView nameText = text(prefs.cardName(), 22, pal.textStrong, true);
+        nameCard.addView(nameText);
+        TextView lineText = text(prefs.cardLine(), 13, pal.textMuted, false);
+        lineText.setPadding(0, dp(6), 0, 0);
+        nameCard.addView(lineText);
+        String tagsRaw = prefs.cardTags();
+        if (!tagsRaw.trim().isEmpty()) {
+            LinearLayout tagRow = new LinearLayout(this);
+            tagRow.setOrientation(LinearLayout.HORIZONTAL);
+            tagRow.setPadding(0, dp(10), 0, 0);
+            for (String tag : tagsRaw.split("[,，\\s]+")) {
+                if (tag.trim().isEmpty()) continue;
+                TextView chip = text(tag.trim(), 11, pal.accent, false);
+                chip.setBackground(rounded(pal.accentSoft, 11));
+                chip.setPadding(dp(10), dp(4), dp(10), dp(4));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                clp.rightMargin = dp(6);
+                tagRow.addView(chip, clp);
+            }
+            nameCard.addView(tagRow);
+        }
+        TextView editHint = text("点一下改名片", 11, pal.inkFaint, false);
+        editHint.setPadding(0, dp(12), 0, 0);
+        nameCard.addView(editHint);
+        nameCard.setOnClickListener(v -> showCardDialog("外出名片", buildCardEditor()));
+        root.addView(nameCard);
 
         TextView importValue = herValueText();
         importValue.setText("粘贴口令");
@@ -1889,7 +1984,7 @@ public class MainActivity extends Activity {
         e.setHintTextColor(pal.inkFaint);
         e.setTextColor(pal.ink);
         e.setSingleLine(true);
-        e.setBackground(sticker(pal.card, 12, pal.rule));
+        e.setBackground(sticker(pal.card, Dimens.BTN_RX, pal.rule));
         e.setPadding(dp(14), dp(10), dp(14), dp(10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -2126,7 +2221,8 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16), dp(16), dp(24));
+        root.setPadding(dp(Dimens.PAGE_PAD_H), dp(Dimens.PAGE_PAD_TOP),
+                dp(Dimens.PAGE_PAD_H), dp(Dimens.PAGE_PAD_BOTTOM));
         scroll.addView(root);
         LinearLayout herHead = new LinearLayout(this);
         herHead.setOrientation(LinearLayout.HORIZONTAL);
@@ -2148,8 +2244,29 @@ public class MainActivity extends Activity {
         intimacyLine.setPadding(0, dp(2), 0, 0);
         herCol.addView(intimacyLine);
         herHead.addView(herCol);
+        // 页头「隐藏一会」：让悬浮小人收回半隐藏，和扇形菜单里的隐藏同一个效果
+        FrameLayout hideBtn = new FrameLayout(this);
+        hideBtn.setBackground(rounded(pal.card, Dimens.HEAD_ACT / 2));
+        hideBtn.setElevation(dp(2));
+        hideBtn.setContentDescription("隐藏一会");
+        hideBtn.setClickable(true);
+        IconView hideIcon = new IconView(this, IconView.EYE_OFF, pal.inkMuted);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(dp(18), dp(18));
+        hlp.gravity = Gravity.CENTER;
+        hideBtn.addView(hideIcon, hlp);
+        LinearLayout.LayoutParams hbLp = new LinearLayout.LayoutParams(
+                dp(Dimens.HEAD_ACT), dp(Dimens.HEAD_ACT));
+        hbLp.leftMargin = dp(8);
+        hideBtn.setLayoutParams(hbLp);
+        hideBtn.setOnClickListener(v -> {
+            prefs.setMutedUntil(System.currentTimeMillis() + 3600_000);
+            PetService.hidePetBriefly();
+            refreshStatus();
+            Toast.makeText(this, "她先躲起来一会儿", Toast.LENGTH_SHORT).show();
+        });
+        herHead.addView(hideBtn);
         root.addView(herHead);
-        root.addView(buildShortcutBar());
+        root.addView(buildQuickActions());
         root.addView(groupLabel("连接与权限"));
         root.addView(buildStatusCard());
         root.addView(buildPermissionCard());
@@ -2183,7 +2300,7 @@ public class MainActivity extends Activity {
         root.addView(settingRow(IconView.EYE, "录屏备用采集", "无障碍截图不可用时", projValue,
                 () -> showCardDialog("录屏备用采集", buildProjectionCard())));
         refreshHerValues();
-        TextView footer = text("Muse 小宠物 v3.8 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, pal.inkFaint, false);
+        TextView footer = text("Muse 小宠物 v4.1 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, pal.inkFaint, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
@@ -2191,43 +2308,75 @@ public class MainActivity extends Activity {
     }
 
 
-    /** 顶部快捷入口（参考实现：一张圆角卡里横排 5 个图标 + 标签）。 */
-    private View buildShortcutBar() {
-        LinearLayout bar = card();
+    /** 顶部快捷动作（对齐原型：横排 4 枚圆形交互钮 + 11sp 标签）。 */
+    private View buildQuickActions() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        bar.addView(row);
-        String[][] items = {
-                {"聊天记录", String.valueOf(IconView.CLOCK), "chat"},
-                {"陪你看屏幕", String.valueOf(IconView.EYE), "screen"},
-                {"她的声音", String.valueOf(IconView.MUSIC), "voice"},
-                {"小屋外观", String.valueOf(IconView.PALETTE), "theme"},
-                {"记忆", String.valueOf(IconView.BOOK), "memory"},
-        };
-        for (String[] it : items) {
-            LinearLayout item = new LinearLayout(this);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(2), dp(6), dp(2), dp(4));
-            item.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            IconView icon = new IconView(this, Integer.parseInt(it[1]), pal.inkMuted);
-            item.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
-            TextView label = text(it[0], 11, pal.inkMuted, false);
-            label.setGravity(Gravity.CENTER);
-            label.setPadding(0, dp(4), 0, 0);
-            item.addView(label);
-            item.setContentDescription(it[0]);
-            item.setOnClickListener(v -> {
-                if ("chat".equals(it[2])) switchTab("home");
-                else if ("memory".equals(it[2])) switchTab("memory");
-                else if ("screen".equals(it[2])) showCardDialog("陪你看屏幕", buildModeCard());
-                else if ("voice".equals(it[2])) showCardDialog("她的声音", buildVoiceCard());
-                else if ("theme".equals(it[2])) showCardDialog("小屋外观", buildThemeCard());
-            });
-            row.addView(item);
-        }
-        return bar;
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(16);
+        row.setLayoutParams(rlp);
+        // 原先的 5 个设置入口都有别的入口：聊天记录=小屋抽屉，看屏/声音/外观=下方卡片，记忆=页签
+        row.addView(quickAction(IconView.FEED, "喂她", () -> {
+            touchCompanion("snack");
+            stageReact(R.drawable.pet_happy, "嗯，好吃。");
+        }), quickLp(0));
+        row.addView(quickAction(IconView.PAT, "摸头", () -> {
+            touchCompanion("pet");
+            stagePat();
+        }), quickLp(1));
+        row.addView(quickAction(IconView.SHAKE, "摇一摇", () -> {
+            touchCompanion("play");
+            wiggleStage();
+            stageReact(R.drawable.pet_surprise, "别摇啦，晕。");
+        }), quickLp(2));
+        row.addView(quickAction(IconView.EYE, "陪我看", () -> {
+            showCardDialog("陪你看屏幕", buildModeCard());
+            refreshHerValues();
+        }), quickLp(3));
+        return row;
+    }
+
+    /** 快捷动作的等分布局参数；index>0 时补一个左间距。 */
+    private LinearLayout.LayoutParams quickLp(int index) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        if (index > 0) lp.leftMargin = dp(Dimens.QUICK_GAP);
+        return lp;
+    }
+
+    /** 一枚圆形快捷钮：玻璃圆底 + 主题色图标 + 11sp 标签。 */
+    private View quickAction(int iconKind, String label, Runnable action) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setContentDescription(label);
+        box.setClickable(true);
+        FrameLayout circle = new FrameLayout(this);
+        circle.setBackground(rounded(pal.card, Dimens.QUICK_SIZE / 2));
+        circle.setElevation(dp(2));
+        IconView icon = new IconView(this, iconKind, pal.accent);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
+                dp(Dimens.QUICK_ICON), dp(Dimens.QUICK_ICON));
+        ilp.gravity = Gravity.CENTER;
+        circle.addView(icon, ilp);
+        box.addView(circle, new LinearLayout.LayoutParams(
+                dp(Dimens.QUICK_SIZE), dp(Dimens.QUICK_SIZE)));
+        TextView t = text(label, Dimens.QUICK_LABEL_SP, pal.textMuted, false);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(Dimens.QUICK_LABEL_GAP), 0, 0);
+        box.addView(t);
+        box.setOnClickListener(v -> action.run());
+        return box;
+    }
+
+    /** 摇一摇的舞台抖动：左右两下，纯本地动画，不碰传感器。 */
+    private void wiggleStage() {
+        if (stageRoot == null) return;
+        android.animation.ObjectAnimator oa = android.animation.ObjectAnimator.ofFloat(
+                stageRoot, "translationX", 0f, dp(9), -dp(9), dp(5), 0f);
+        oa.setDuration(360);
+        oa.start();
     }
 
     private View buildPermissionCard() {
@@ -2551,7 +2700,8 @@ public class MainActivity extends Activity {
         row.setPadding(dp(4), dp(8), dp(4), dp(8));
         if (iconKind > 0) {
             IconView iv = new IconView(this, iconKind, pal.inkMuted);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    dp(Dimens.ICON_ROW), dp(Dimens.ICON_ROW));
             ilp.rightMargin = dp(14);
             row.addView(iv, ilp);
         }

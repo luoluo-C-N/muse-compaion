@@ -80,8 +80,8 @@ public class Prefs {
     public String chatStyle() { return sp.getString("chat_style", "bubble"); }
     public void setChatStyle(String v) { sp.edit().putString("chat_style", v).apply(); }
 
-    public String themeKey() { return sp.getString("theme_key", "night"); }
-    /** 一次性：老装（默认奶油粉）迁到夜景主题，只迁一次。 */
+    public String themeKey() { return sp.getString("theme_key", "ink_blue"); }
+    /** 一次性：老装（奶油粉/暮夜紫）迁到新的暗色主题，只迁一次。 */
     public boolean nightMigrated() { return sp.getBoolean("theme_night_migrated", false); }
     public void setNightMigrated(boolean v) { sp.edit().putBoolean("theme_night_migrated", v).apply(); }
     public void setThemeKey(String v) { sp.edit().putString("theme_key", v).apply(); }
