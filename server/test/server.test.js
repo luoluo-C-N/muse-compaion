@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, recentMemories, searchMemories, rankMemories, presenceSignals, localHour, isNightHour, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, resolveHourlyCap } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, updateMemoryCas, recentMemories, searchMemories, rankMemories, presenceSignals, localHour, isNightHour, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, resolveHourlyCap } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -352,4 +352,47 @@ test('空查询返回空，limit 生效', () => {
   assert.deepEqual(rankMemories(list, '', 5), []);
   assert.equal(rankMemories(list, '她记得', 2).length, 2);
   assert.deepEqual(rankMemories(null, 'x', 5), []);
+});
+
+// ---- 记忆 CAS revision ----
+test('新记忆带 rev=1', () => {
+  const list = [];
+  pushMemory(list, 1, 'x', 1);
+  assert.equal(list[0].rev, 1);
+});
+
+test('rev 对得上才更新，更新后 rev+1', () => {
+  const list = [];
+  pushMemory(list, 1, '旧内容', 1);
+  const r = updateMemoryCas(list, 1, '新内容', 1);
+  assert.equal(r.ok, true);
+  assert.equal(r.rev, 2);
+  assert.equal(list[0].text, '新内容');
+  assert.equal(list[0].rev, 2);
+});
+
+test('rev 对不上返回冲突，不改内容', () => {
+  const list = [];
+  pushMemory(list, 1, '旧内容', 1);
+  const r = updateMemoryCas(list, 1, '新内容', 0);
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'conflict');
+  assert.equal(r.current_rev, 1);
+  assert.equal(list[0].text, '旧内容');
+});
+
+test('不带 rev 时按旧行为更新', () => {
+  const list = [];
+  pushMemory(list, 1, '旧内容', 1);
+  const r = updateMemoryCas(list, 1, '新内容');
+  assert.equal(r.ok, true);
+  assert.equal(list[0].rev, 2);
+});
+
+test('空内容/不存在的 id 返回对应错误', () => {
+  const list = [];
+  pushMemory(list, 1, 'x', 1);
+  assert.equal(updateMemoryCas(list, 1, '   ', 1).error, 'empty');
+  assert.equal(updateMemoryCas(list, 9, 'y', 1).error, 'not_found');
+  assert.equal(updateMemoryCas(null, 1, 'y', 1).error, 'bad_id');
 });
