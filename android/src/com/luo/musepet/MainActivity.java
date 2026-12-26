@@ -228,6 +228,19 @@ public class MainActivity extends Activity {
         switchTab("home");
         refreshStatus();
         pollChat();
+        if (getIntent() != null && Intent.ACTION_ASSIST.equals(getIntent().getAction())) {
+            handler.postDelayed(this::focusChat, 350);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && Intent.ACTION_ASSIST.equals(intent.getAction())) {
+            switchTab("home");
+            handler.postDelayed(this::focusChat, 300);
+        }
     }
 
     // ---------- 页签 ----------
@@ -1871,6 +1884,7 @@ public class MainActivity extends Activity {
         root.addView(buildVoiceCard());
         root.addView(buildNoticeCard());
         root.addView(buildThemeCard());
+        root.addView(buildAssistantCard());
         root.addView(buildBlacklistCard());
         root.addView(buildHourlyCapCard());
         TextView footer = text("Muse 小宠物 v3.3 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
@@ -2620,6 +2634,26 @@ public class MainActivity extends Activity {
     private void bumpIntimacy() {
         prefs.addIntimacy(1);
         refreshIntimacy();
+    }
+
+    private View buildAssistantCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("系统数字助理"));
+        TextView hint = text("把这个小宠物设成系统数字助理后，用系统的助理手势就能唤起它，直接进小屋聊天。"
+                + "小宠物只做入口，不读系统助理的语音、也不替 Muse 思考。", 12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(4), 0, dp(8));
+        card.addView(hint);
+        Button go = button("去系统里选默认数字助理", 0xFFB79CED, Color.WHITE);
+        go.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent("android.settings.ACTION_VOICE_INPUT_SETTINGS"));
+            } catch (Exception e) {
+                try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+                catch (Exception ignored) {}
+            }
+        });
+        card.addView(go);
+        return card;
     }
 
     private View buildBlacklistCard() {
