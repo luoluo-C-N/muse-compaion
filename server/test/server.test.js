@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, recentMemories, presenceSignals, localHour, isNightHour, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, resolveHourlyCap } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, recentMemories, searchMemories, presenceSignals, localHour, isNightHour, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, resolveHourlyCap } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -306,4 +306,26 @@ test('改正文：id 不存在或类型不对返回 false', () => {
   assert.equal(updateMemory(list, '1', 'y'), false);
   assert.equal(updateMemory(null, 1, 'y'), false);
   assert.equal(updateMemory(list, 1, null), false);
+});
+
+// ---- 记忆关键词检索 ----
+test('按关键词做不区分大小写的包含匹配', () => {
+  const list = [];
+  pushMemory(list, 1, '她记得主人今天打了很久的 Boss', 1);
+  pushMemory(list, 2, '她记得主人喜欢喝乌龙茶', 2);
+  pushMemory(list, 3, '主人怕打雷', 3);
+  const hit = searchMemories(list, 'boss');
+  assert.equal(hit.length, 1);
+  assert.equal(hit[0].id, 1);
+  assert.equal(searchMemories(list, '打').length, 2);
+});
+
+test('空关键词返回全部，空列表返回空', () => {
+  const list = [];
+  pushMemory(list, 1, 'a', 1);
+  pushMemory(list, 2, 'b', 2);
+  assert.equal(searchMemories(list, '').length, 2);
+  assert.equal(searchMemories(list, null).length, 2);
+  assert.deepEqual(searchMemories([], 'x'), []);
+  assert.deepEqual(searchMemories(null, 'x'), []);
 });

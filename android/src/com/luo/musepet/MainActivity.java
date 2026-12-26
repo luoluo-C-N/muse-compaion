@@ -48,6 +48,8 @@ public class MainActivity extends Activity {
     private TextView statusCapsule;
     private LinearLayout rootView;
     private View stageRoot;
+    private android.widget.ImageView stageBgImage;
+    private View stageBgDim;
     private TextView intimacyLine;
     private TextView greetingLine;
     private LinearLayout taskList;
@@ -596,6 +598,13 @@ public class MainActivity extends Activity {
     private View buildStage() {
         FrameLayout stage = new FrameLayout(this);
         stageRoot = stage;
+        stageBgImage = new android.widget.ImageView(this);
+        stageBgImage.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        stage.addView(stageBgImage, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        stageBgDim = new View(this);
+        stage.addView(stageBgDim, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         applyTheme();
 
         String[][] deco = {
@@ -2566,6 +2575,53 @@ public class MainActivity extends Activity {
             stageRoot.setBackground(new GradientDrawable(
                     GradientDrawable.Orientation.TL_BR, stageColors()));
         }
+        // 背景图（如果选了）：盖在渐变上、压暗层再盖在图上
+        String uri = prefs.bgUri();
+        boolean hasBg = uri != null && !uri.isEmpty();
+        if (stageBgImage != null) {
+            if (hasBg) {
+                try {
+                    stageBgImage.setImageURI(Uri.parse(uri));
+                    stageBgImage.setVisibility(View.VISIBLE);
+                } catch (Exception e) {
+                    stageBgImage.setVisibility(View.GONE);
+                    hasBg = false;
+                }
+            } else {
+                stageBgImage.setVisibility(View.GONE);
+            }
+        }
+        if (stageBgDim != null) {
+            stageBgDim.setVisibility(hasBg ? View.VISIBLE : View.GONE);
+            stageBgDim.setBackgroundColor(0xFF000000 | (Math.round(prefs.bgDim() * 2.55f) << 24));
+        }
+    }
+
+    private static final int REQ_PICK_BG = 1002;
+
+    private void pickBackgroundImage() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            startActivityForResult(i, REQ_PICK_BG);
+        } catch (Exception e) {
+            Toast.makeText(this, "这台手机没有文件选择器", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_BG && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {}
+            prefs.setBgUri(uri.toString());
+            applyTheme();
+            Toast.makeText(this, "背景换好啦", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private View buildThemeCard() {
@@ -2597,6 +2653,64 @@ public class MainActivity extends Activity {
         }
         card.addView(row);
         refreshThemeChips(chips, keys);
+
+        // 背景图 + 压暗
+        TextView bgHint = text("背景图（可选，存在手机里）", 12, 0xFF9A86C8, false);
+        bgHint.setPadding(0, dp(12), 0, 0);
+        card.addView(bgHint);
+        LinearLayout bgRow = new LinearLayout(this);
+        bgRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button pick = button("选一张背景图", 0xFFFFF3F7, 0xFF6B5B95);
+        pick.setTextSize(12);
+        pick.setOnClickListener(v -> pickBackgroundImage());
+        Button clear = button("不用背景图", 0xFFFFF3F7, 0xFF6B5B95);
+        clear.setTextSize(12);
+        clear.setOnClickListener(v -> {
+            prefs.setBgUri("");
+            applyTheme();
+            Toast.makeText(this, "背景图拿掉了", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        pick.setLayoutParams(plp);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        clp.leftMargin = dp(6);
+        clear.setLayoutParams(clp);
+        bgRow.addView(pick);
+        bgRow.addView(clear);
+        card.addView(bgRow);
+
+        int[] dims = {0, 20, 40, 60};
+        String[] dimNames = {"不压暗", "淡", "中", "深"};
+        Button[] dimChips = new Button[dims.length];
+        LinearLayout dimRow = new LinearLayout(this);
+        dimRow.setOrientation(LinearLayout.HORIZONTAL);
+        dimRow.setPadding(0, dp(6), 0, 0);
+        for (int i = 0; i < dims.length; i++) {
+            final int d = dims[i];
+            Button chip = button(dimNames[i], 0xFFFFF3F7, 0xFF6B5B95);
+            chip.setTextSize(12);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) dlp.leftMargin = dp(4);
+            chip.setLayoutParams(dlp);
+            chip.setOnClickListener(v -> {
+                prefs.setBgDim(d);
+                applyTheme();
+                for (int j = 0; j < dimChips.length; j++) {
+                    boolean active = dims[j] == d;
+                    dimChips[j].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+                    dimChips[j].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+                }
+            });
+            dimChips[i] = chip;
+            dimRow.addView(chip);
+        }
+        card.addView(dimRow);
+        for (int j = 0; j < dimChips.length; j++) {
+            boolean active = dims[j] == prefs.bgDim();
+            dimChips[j].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+            dimChips[j].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+        }
         return card;
     }
 

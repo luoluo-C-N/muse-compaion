@@ -62,6 +62,12 @@ public class Prefs {
     public void setTtsVoice(String v) { sp.edit().putString("tts_voice", v).apply(); }
 
     /** 小屋外观：pink（默认）/ mint / lilac。 */
+    /** 小屋外观背景图（本地文件 URI，选过才有）与压暗程度（0–60，百分比）。 */
+    public String bgUri() { return sp.getString("bg_uri", ""); }
+    public void setBgUri(String v) { sp.edit().putString("bg_uri", v == null ? "" : v).apply(); }
+    public int bgDim() { return sp.getInt("bg_dim", 20); }
+    public void setBgDim(int v) { sp.edit().putInt("bg_dim", Math.max(0, Math.min(60, v))).apply(); }
+
     public String themeKey() { return sp.getString("theme_key", "pink"); }
     public void setThemeKey(String v) { sp.edit().putString("theme_key", v).apply(); }
 

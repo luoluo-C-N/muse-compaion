@@ -223,6 +223,12 @@ function normalizeMemoryText(v){
 // 自动想起（lite）：把最近几条「她记得的事」随 pending 一起给 Muse，
 // 让她接得上旧梗。只给最近的几条，不做 embedding 检索、不猜相关性。
 const RECALL_MAX = 5;
+// 记忆检索（lite）：按关键词做不区分大小写的包含匹配，不做向量。
+function searchMemories(list, q){
+  const key = String(q == null ? '' : q).trim().toLowerCase();
+  if (!key || !Array.isArray(list)) return Array.isArray(list) ? list : [];
+  return list.filter(m => String(m.text || '').toLowerCase().includes(key));
+}
 function recentMemories(list, max){
   if (!Array.isArray(list)) return [];
   return list.slice(-(max || RECALL_MAX)).reverse().map(m => ({ id: m.id, text: m.text, at: m.at }));
@@ -480,7 +486,9 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/admin/memory' && req.method === 'GET') {
         const limit = Math.min(MEMORY_MAX_ITEMS, Math.max(1, Number(url.searchParams.get('limit') || 50)));
-        return json(res, 200, { memories: state.memories.slice(-limit), total: state.memories.length });
+        const q = String(url.searchParams.get('q') || '');
+        const list = searchMemories(state.memories, q);
+        return json(res, 200, { memories: list.slice(-limit), total: list.length, query: q || undefined });
       }
       if (p === '/admin/memory/update' && req.method === 'POST') {
         const body = await readJson(req);
@@ -645,4 +653,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, recentMemories, presenceSignals, localHour, isNightHour, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, SPEAK_GAP_MS, HOURLY_CAP, resolveHourlyCap, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, recentMemories, searchMemories, presenceSignals, localHour, isNightHour, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, SPEAK_GAP_MS, HOURLY_CAP, resolveHourlyCap, MINDS_BUSY_MODES, BUSY_FRESH_MS };
