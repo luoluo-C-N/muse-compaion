@@ -72,6 +72,8 @@ public class PetService extends AccessibilityService {
     // 让她出声：系统 TTS 本机合成，不联网、不发第三方
     private android.speech.tts.TextToSpeech tts;
     private boolean ttsReady = false;
+    private android.media.MediaPlayer ttsPlayer;
+    private volatile int ttsGen = 0;   // 在线 TTS 代次：新一句顶掉旧的，迟到音频不播
     private LinearLayout bubbleView;
     private TextView bubbleText;
     private EditText replyEdit;
@@ -166,12 +168,31 @@ public class PetService extends AccessibilityService {
     }
 
     /** 让她出声：懒加载系统 TTS（只在开关打开后才会初始化）。 */
-    private void speak(String text) {
+    private void speak(String text) { speakInternal(text, false); }
+
+    /** 试听用：跳过静音/夜间等限制，直接念一句。 */
+    static void previewSpeak(String text) {
+        PetService s = instance;
+        if (s != null) s.speakInternal(text, true);
+    }
+
+    private void speakInternal(String text, boolean force) {
         if (text == null || text.isEmpty()) return;
-        if (!prefs.ttsEnabled()) return;
-        if (prefs.paused()) return;
-        if (System.currentTimeMillis() < prefs.mutedUntil()) return;
-        if (prefs.isNightQuietNow()) return;   // 夜里小声陪，不出声
+        if (!force) {
+            if (!prefs.ttsEnabled()) return;
+            if (prefs.paused()) return;
+            if (System.currentTimeMillis() < prefs.mutedUntil()) return;
+            if (prefs.isNightQuietNow()) return;   // 夜里小声陪，不出声
+        }
+        if ("online".equals(prefs.ttsMode())) {
+            speakOnline(text);
+            return;
+        }
+        speakSystem(text);
+    }
+
+    /** 系统自带 TTS：本机合成、不联网。 */
+    private void speakSystem(String text) {
         try {
             if (tts == null) {
                 tts = new android.speech.tts.TextToSpeech(this, status -> {
@@ -184,6 +205,71 @@ public class PetService extends AccessibilityService {
             }
             if (ttsReady) tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "muse");
         } catch (Exception ignored) {}
+    }
+
+    /** 在线 TTS：按 OpenAI 兼容的 /v1/audio/speech 请求，拿回 mp3 本地播放。失败自动退回系统 TTS。 */
+    private void speakOnline(String text) {
+        final String endpoint = prefs.ttsEndpoint();
+        if (endpoint == null || endpoint.isEmpty()) { speakSystem(text); return; }
+        // Key 不能明文走 http：只允许 https，本机/局域网调试地址除外
+        String ep = endpoint.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean local = ep.startsWith("http://127.0.0.1") || ep.startsWith("http://localhost")
+                || ep.startsWith("http://192.168.") || ep.startsWith("http://10.");
+        if (!ep.startsWith("https://") && !local) { speakSystem(text); return; }
+        final String key = prefs.ttsKey(), model = prefs.ttsModel(), voice = prefs.ttsVoice();
+        final int gen = ++ttsGen;
+        new Thread(() -> {
+            try {
+                byte[] audio = fetchTts(endpoint, key, model, voice, text);
+                if (gen != ttsGen) return;   // 已有更新的一句，旧音频丢弃
+                if (audio == null || audio.length == 0) {
+                    handler.post(() -> { if (gen == ttsGen) speakSystem(text); });
+                    return;
+                }
+                java.io.File f = new java.io.File(getCacheDir(), "muse_tts.mp3");
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) { out.write(audio); }
+                handler.post(() -> { if (gen == ttsGen) playAudioFile(f); else f.delete(); });
+            } catch (Exception e) {
+                handler.post(() -> { if (gen == ttsGen) speakSystem(text); });   // 在线失败别哑掉
+            }
+        }).start();
+    }
+
+    private static byte[] fetchTts(String endpoint, String key, String model, String voice, String text) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(endpoint).openConnection();
+        try {
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(20000);
+            c.setRequestProperty("Content-Type", "application/json");
+            if (key != null && !key.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + key);
+            c.setDoOutput(true);
+            byte[] body = TtsRequest.body(model, voice, text).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try (java.io.OutputStream out = c.getOutputStream()) { out.write(body); }
+            int code = c.getResponseCode();
+            if (code >= 400) return null;
+            try (java.io.InputStream in = c.getInputStream()) {
+                java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+                byte[] tmp = new byte[8192];
+                int n;
+                while ((n = in.read(tmp)) > 0) { buf.write(tmp, 0, n); if (buf.size() > 10 * 1024 * 1024) return null; }
+                return buf.toByteArray();
+            }
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private void playAudioFile(java.io.File f) {
+        try {
+            if (ttsPlayer != null) { try { ttsPlayer.release(); } catch (Exception ignored) {} ttsPlayer = null; }
+            ttsPlayer = new android.media.MediaPlayer();
+            ttsPlayer.setDataSource(f.getAbsolutePath());
+            ttsPlayer.setOnCompletionListener(mp -> { try { mp.release(); } catch (Exception ignored) {} if (ttsPlayer == mp) ttsPlayer = null; f.delete(); });
+            ttsPlayer.setOnErrorListener((mp, what, extra) -> { f.delete(); return true; });
+            ttsPlayer.prepare();
+            ttsPlayer.start();
+        } catch (Exception ignored) { f.delete(); }
     }
 
     /** 幂等启动循环：重连/重复 onServiceConnected 时先清旧回调再排，避免双跑或不跑。 */
@@ -207,6 +293,7 @@ public class PetService extends AccessibilityService {
         removeView(menuView); menuView = null;
         removeView(bubbleView); bubbleView = null; bubbleCards = null; talking = false;
         if (tts != null) { try { tts.stop(); tts.shutdown(); } catch (Exception ignored) {} tts = null; ttsReady = false; }
+        if (ttsPlayer != null) { try { ttsPlayer.release(); } catch (Exception ignored) {} ttsPlayer = null; }
         removeView(thinkingView); thinkingView = null;
         // 旧实例迟到的 cleanup 不要把新实例的在线状态误报为离线
         if (wasCurrent && prefs != null) Api.postState(prefs, false);
@@ -276,6 +363,7 @@ public class PetService extends AccessibilityService {
         petView.setElevation(dp(8));
 
         petImage = new ImageView(this);
+        petImage.setContentDescription("Muse 小宠物");
         petImage.setImageResource(R.drawable.pet_idle);
         currentSprite = R.drawable.pet_idle;
         petImage.setScaleType(ImageView.ScaleType.FIT_CENTER);

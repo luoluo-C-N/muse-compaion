@@ -262,6 +262,7 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) lp.leftMargin = dp(6);
             tab.setLayoutParams(lp);
+            tab.setContentDescription(t[1] + "页签");
             tab.setOnClickListener(v -> switchTab(t[0]));
             tabViews.put(t[0], label);
             tabIcons.put(t[0], iconWrap);
@@ -439,6 +440,7 @@ public class MainActivity extends Activity {
         });
         inputRow.addView(chatInput);
         chatMicCircle = new FrameLayout(this);
+        chatMicCircle.setContentDescription("语音输入或发送");
         GradientDrawable mb = new GradientDrawable();
         mb.setShape(GradientDrawable.OVAL);
         mb.setColor(0xFFF1EEF6);
@@ -454,8 +456,9 @@ public class MainActivity extends Activity {
             else Toast.makeText(this, "语音还没做好，先打字陪我 💜", Toast.LENGTH_SHORT).show();
         });
         inputRow.addView(chatMicCircle);
+        inputRow.setMinimumHeight(dp(54));
         bottom.addView(inputRow, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(54)));
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         blp.gravity = Gravity.BOTTOM;
@@ -470,6 +473,7 @@ public class MainActivity extends Activity {
         glassBall.setBackground(ballBg);
         glassBall.setElevation(dp(10));
         glassBall.setClickable(true);
+        glassBall.setContentDescription("玻璃球：双击回到舞台，下滑回到半屏记录");
         glassPet = new ImageView(this);
         glassPet.setScaleType(ImageView.ScaleType.FIT_CENTER);
         glassPet.setImageResource(R.drawable.pet_idle);
@@ -660,6 +664,7 @@ public class MainActivity extends Activity {
         stage.addView(ground, glp);
 
         stagePet = new ImageView(this);
+        stagePet.setContentDescription("Muse，点一下或长按摸摸她");
         setPetSprite(R.drawable.pet_idle);
         stagePet.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int sw = getResources().getDisplayMetrics().widthPixels;
@@ -1204,10 +1209,12 @@ public class MainActivity extends Activity {
             row.addView(col, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             TextView edit = text("✎", 14, 0xFF8A5FA8, true);
+            edit.setContentDescription("编辑这条记忆");
             edit.setPadding(dp(10), dp(6), dp(2), dp(6));
             edit.setOnClickListener(v -> editMemory(id, m.optString("text", "")));
             row.addView(edit);
             TextView del = text("✕", 15, 0xFFE56AA0, true);
+            del.setContentDescription("删除这条记忆");
             del.setPadding(dp(12), dp(6), dp(2), dp(6));
             del.setOnClickListener(v -> {
                 if (id < 0) return;
@@ -1647,6 +1654,10 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "这段口令不对，让朋友重新发一次", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (prefs.isBlocked(c.name)) {
+            Toast.makeText(this, "你屏蔽了「" + c.name + "」，这张就不收了", Toast.LENGTH_SHORT).show();
+            return;
+        }
         java.util.List<org.json.JSONObject> list = loadPostcards();
         for (org.json.JSONObject o : list) {
             if (c.name.equals(o.optString("name")) && c.at == o.optLong("at")) {
@@ -1725,7 +1736,21 @@ public class MainActivity extends Activity {
                 col.addView(time);
             }
             row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            final String who = o.optString("name", "");
+            TextView block = text("🚫", 13, 0xFFB8A6D9, true);
+            block.setContentDescription("屏蔽这个人");
+            block.setPadding(dp(8), dp(6), dp(2), dp(6));
+            block.setOnClickListener(v -> {
+                prefs.blockName(who);
+                java.util.List<org.json.JSONObject> cur = loadPostcards();
+                cur.removeIf(x -> who.equals(x.optString("name", "")));
+                savePostcards(cur);
+                renderPostcards();
+                Toast.makeText(this, "屏蔽了「" + who + "」，他的明信片都不收了", Toast.LENGTH_SHORT).show();
+            });
+            row.addView(block);
             TextView del = text("✕", 14, 0xFFE56AA0, true);
+            del.setContentDescription("删除这张明信片");
             del.setPadding(dp(10), dp(6), dp(4), dp(6));
             del.setOnClickListener(v -> {
                 java.util.List<org.json.JSONObject> cur = loadPostcards();
@@ -1743,6 +1768,35 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
             dlp.topMargin = dp(8);
             porchList.addView(divider, dlp);
+        }
+        // 已屏蔽名单：显示出来，点一下就解除
+        String blocked = prefs.blockedNames();
+        if (blocked != null && !blocked.trim().isEmpty()) {
+            LinearLayout blockRow = new LinearLayout(this);
+            blockRow.setOrientation(LinearLayout.VERTICAL);
+            blockRow.setPadding(0, dp(10), 0, 0);
+            blockRow.addView(text("已屏蔽的人（点名字解除）", 12, 0xFF9A86C8, true));
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+            chips.setPadding(0, dp(6), 0, 0);
+            for (String n : blocked.split("[,\n]")) {
+                final String name = n.trim();
+                if (name.isEmpty()) continue;
+                TextView chip = text(name + " ✕", 12, 0xFFE56AA0, true);
+                chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+                chip.setBackground(rounded(0xFFFFF3F7, 14));
+                chip.setOnClickListener(v -> {
+                    prefs.unblockName(name);
+                    renderPostcards();
+                    Toast.makeText(this, "解除对「" + name + "」的屏蔽了", Toast.LENGTH_SHORT).show();
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                clp.rightMargin = dp(6);
+                chips.addView(chip, clp);
+            }
+            blockRow.addView(chips);
+            porchList.addView(blockRow);
         }
     }
 
@@ -1819,7 +1873,7 @@ public class MainActivity extends Activity {
         root.addView(buildThemeCard());
         root.addView(buildBlacklistCard());
         root.addView(buildHourlyCapCard());
-        TextView footer = text("Muse 小宠物 v3.2 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
+        TextView footer = text("Muse 小宠物 v3.3 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
@@ -1979,8 +2033,9 @@ public class MainActivity extends Activity {
     private View buildVoiceCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("让她出声"));
-        TextView hint = text("用手机自带的语音把她的话念出来。本机合成、不联网、不发给任何服务；"
-                + "夜里安静、静音和暂停时会自动闭嘴。", 12, 0xFF9A86C8, false);
+        TextView hint = text("打开后，Muse 的话会念出来。可选手机自带（本机合成、不联网）或在线 TTS"
+                + "（把她说的话发给下面填的服务，需要你自己有 Key）。暂停、静音、夜间安静时自动闭嘴。",
+                12, 0xFF9A86C8, false);
         hint.setPadding(0, dp(4), 0, dp(6));
         card.addView(hint);
         Switch sw = museSwitch();
@@ -1993,6 +2048,85 @@ public class MainActivity extends Activity {
             Toast.makeText(this, checked ? "好，以后我说话会念给你听" : "好，我安静打字", Toast.LENGTH_SHORT).show();
         });
         card.addView(sw);
+
+        // 音源：手机自带 / 在线 TTS
+        final String[] modes = {"system", "online"};
+        final String[] names = {"手机自带", "在线 TTS"};
+        final Button[] chips = new Button[2];
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(8);
+        row.setLayoutParams(rlp);
+
+        final LinearLayout onlineBox = new LinearLayout(this);
+        onlineBox.setOrientation(LinearLayout.VERTICAL);
+
+        final EditText ep = field(prefs.ttsEndpoint(), "接口地址，如 https://api.openai.com/v1/audio/speech");
+        final EditText key = field(prefs.ttsKey(), "API Key");
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final EditText model = field(prefs.ttsModel(), "模型，如 tts-1");
+        final EditText voice = field(prefs.ttsVoice(), "音色，如 alloy");
+        onlineBox.addView(ep);
+        onlineBox.addView(key);
+        onlineBox.addView(model);
+        onlineBox.addView(voice);
+        Button save = button("保存在线配置", 0xFFB79CED, Color.WHITE);
+        save.setOnClickListener(v -> {
+            prefs.setTtsEndpoint(ep.getText().toString().trim());
+            prefs.setTtsKey(key.getText().toString().trim());
+            prefs.setTtsModel(model.getText().toString().trim());
+            prefs.setTtsVoice(voice.getText().toString().trim());
+            Toast.makeText(this, "在线 TTS 配置存好了", Toast.LENGTH_SHORT).show();
+        });
+        onlineBox.addView(save);
+        Button test = button("试听一句", 0xFFFFF3F7, 0xFF6B5B95);
+        test.setOnClickListener(v -> {
+            prefs.setTtsEndpoint(ep.getText().toString().trim());
+            prefs.setTtsKey(key.getText().toString().trim());
+            prefs.setTtsModel(model.getText().toString().trim());
+            prefs.setTtsVoice(voice.getText().toString().trim());
+            if (prefs.ttsEndpoint().isEmpty()) {
+                Toast.makeText(this, "先填接口地址", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            PetService.previewSpeak("你好呀，我是 Muse，这样念好听吗？");
+            Toast.makeText(this, "试听中…（服务没开时不会出声）", Toast.LENGTH_SHORT).show();
+        });
+        onlineBox.addView(test);
+        TextView note = text("在线 TTS 会把她说的话发给上面这个服务。Key 只存在这台手机。",
+                11, 0xFFB8A6D9, false);
+        note.setPadding(0, dp(8), 0, 0);
+        onlineBox.addView(note);
+        card.addView(onlineBox);
+
+        Runnable syncMode = () -> {
+            String cur = prefs.ttsMode();
+            for (int i = 0; i < 2; i++) {
+                boolean active = modes[i].equals(cur);
+                chips[i].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+                chips[i].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+            }
+            onlineBox.setVisibility("online".equals(cur) ? View.VISIBLE : View.GONE);
+        };
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            Button chip = button(names[i], 0xFFFFF3F7, 0xFF6B5B95);
+            chip.setTextSize(13);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                prefs.setTtsMode(modes[idx]);
+                syncMode.run();
+            });
+            chips[i] = chip;
+            row.addView(chip);
+        }
+        card.addView(row);
+        syncMode.run();
         return card;
     }
 
@@ -2339,7 +2473,8 @@ public class MainActivity extends Activity {
                         16, 0xFFFFC7DC));
                 lv.setTextColor(idx == 2 ? Color.WHITE : 0xFF6B5B95);
             });
-            row.addView(lv, new LinearLayout.LayoutParams(dp(84), dp(36)));
+            lv.setMinimumHeight(dp(36));
+            row.addView(lv, new LinearLayout.LayoutParams(dp(84), LinearLayout.LayoutParams.WRAP_CONTENT));
             noticeAppList.addView(row);
         }
     }
