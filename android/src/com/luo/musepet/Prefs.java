@@ -72,6 +72,10 @@ public class Prefs {
     public int bgDim() { return sp.getInt("bg_dim", 20); }
     public void setBgDim(int v) { sp.edit().putInt("bg_dim", Math.max(0, Math.min(60, v))).apply(); }
 
+    /** 聊天样式：bubble（默认，气泡）/ plain（纯文字）。 */
+    public String chatStyle() { return sp.getString("chat_style", "bubble"); }
+    public void setChatStyle(String v) { sp.edit().putString("chat_style", v).apply(); }
+
     public String themeKey() { return sp.getString("theme_key", "pink"); }
     public void setThemeKey(String v) { sp.edit().putString("theme_key", v).apply(); }
 

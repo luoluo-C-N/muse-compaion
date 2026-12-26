@@ -953,7 +953,8 @@ public class MainActivity extends Activity {
         rlp.topMargin = dp(7);
         row.setLayoutParams(rlp);
 
-        if (!mine) {
+        boolean plain = "plain".equals(prefs.chatStyle());
+        if (!mine && !plain) {
             ImageView avatar = new ImageView(this);
             avatar.setImageResource(R.drawable.pet_idle);
             avatar.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -965,11 +966,17 @@ public class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(mine ? Gravity.END : Gravity.START);
-        TextView bubble = text(m.text, 14, mine ? 0xFF7A3B5E : 0xFF4A3A75, false);
-        bubble.setMaxWidth(dp(252));
-        bubble.setBackground(sticker(mine ? 0xFFFFE3EF : 0xFFFFFBFD, 16,
-                mine ? 0xFFFFC7DC : 0xFFE7DBFF));
-        bubble.setPadding(dp(12), dp(8), dp(12), dp(8));
+        TextView bubble = text(m.text, plain ? 15 : 14, mine ? 0xFF7A3B5E : 0xFF4A3A75, false);
+        bubble.setMaxWidth(plain ? dp(300) : dp(252));
+        if (plain) {
+            // 纯文字：不要气泡底，只留文字，像聊天记录摘录
+            bubble.setBackground(null);
+            bubble.setPadding(dp(2), dp(2), dp(2), dp(2));
+        } else {
+            bubble.setBackground(sticker(mine ? 0xFFFFE3EF : 0xFFFFFBFD, 16,
+                    mine ? 0xFFFFC7DC : 0xFFE7DBFF));
+            bubble.setPadding(dp(12), dp(8), dp(12), dp(8));
+        }
         if (m.pending) bubble.setAlpha(0.65f);
         if (m.failed) {
             bubble.setAlpha(0.75f);
@@ -2918,6 +2925,34 @@ public class MainActivity extends Activity {
         card.addView(row);
         refreshThemeChips(chips, keys);
 
+        // 聊天样式：气泡 / 纯文字（参考实现的小屋外观里也有这一项）
+        TextView styleHint = text("聊天样式", 12, 0xFF9A86C8, false);
+        styleHint.setPadding(0, dp(12), 0, dp(4));
+        card.addView(styleHint);
+        final String[] styles = {"bubble", "plain"};
+        final String[] styleNames = {"气泡", "纯文字"};
+        final Button[] styleChips = new Button[2];
+        LinearLayout styleRow = new LinearLayout(this);
+        styleRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 2; i++) {
+            final int si = i;
+            Button chip = button(styleNames[i], 0xFFFFF3F7, 0xFF6B5B95);
+            chip.setTextSize(13);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                prefs.setChatStyle(styles[si]);
+                refreshChatStyleChips(styleChips, styles);
+                renderChat(true);
+            });
+            styleChips[i] = chip;
+            styleRow.addView(chip);
+        }
+        card.addView(styleRow);
+        refreshChatStyleChips(styleChips, styles);
+
         // 背景图 + 压暗
         TextView bgHint = text("背景图（可选，存在手机里）", 12, 0xFF9A86C8, false);
         bgHint.setPadding(0, dp(12), 0, 0);
@@ -2976,6 +3011,15 @@ public class MainActivity extends Activity {
             dimChips[j].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
         }
         return card;
+    }
+
+    private void refreshChatStyleChips(Button[] chips, String[] styles) {
+        String cur = prefs.chatStyle();
+        for (int i = 0; i < chips.length; i++) {
+            boolean active = styles[i].equals(cur);
+            chips[i].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+            chips[i].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+        }
     }
 
     private void refreshThemeChips(Button[] chips, String[] keys) {

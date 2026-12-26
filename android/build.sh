@@ -29,7 +29,7 @@ echo "== aapt2 compile/link =="
   --manifest AndroidManifest.xml \
   --java "$OUT/gen" \
   --min-sdk-version 30 --target-sdk-version 34 \
-  --version-code "${MUSEPET_VERSION_CODE:-27}" --version-name "${MUSEPET_VERSION_NAME:-3.6}" \
+  --version-code "${MUSEPET_VERSION_CODE:-28}" --version-name "${MUSEPET_VERSION_NAME:-3.7}" \
   "$OUT/res.zip"
 
 echo "== javac =="
