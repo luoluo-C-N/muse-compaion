@@ -49,6 +49,18 @@ public class Prefs {
     public int hourlyCap() { return sp.getInt("hourly_cap", -1); }
     public void setHourlyCap(int v) { sp.edit().putInt("hourly_cap", v).apply(); }
 
+    // ---- 在线 TTS（OpenAI 兼容 /v1/audio/speech），默认用系统自带 ----
+    public String ttsMode() { return sp.getString("tts_mode", "system"); }
+    public void setTtsMode(String v) { sp.edit().putString("tts_mode", v).apply(); }
+    public String ttsEndpoint() { return sp.getString("tts_endpoint", ""); }
+    public void setTtsEndpoint(String v) { sp.edit().putString("tts_endpoint", v).apply(); }
+    public String ttsKey() { return sp.getString("tts_key", ""); }
+    public void setTtsKey(String v) { sp.edit().putString("tts_key", v).apply(); }
+    public String ttsModel() { return sp.getString("tts_model", "tts-1"); }
+    public void setTtsModel(String v) { sp.edit().putString("tts_model", v).apply(); }
+    public String ttsVoice() { return sp.getString("tts_voice", "alloy"); }
+    public void setTtsVoice(String v) { sp.edit().putString("tts_voice", v).apply(); }
+
     /** 小屋外观：pink（默认）/ mint / lilac。 */
     public String themeKey() { return sp.getString("theme_key", "pink"); }
     public void setThemeKey(String v) { sp.edit().putString("theme_key", v).apply(); }
@@ -56,6 +68,25 @@ public class Prefs {
     /** 你们的关系：累计互动次数（喂她、摸头、聊几句、摇一摇）。只存本机。 */
     public int intimacy() { return sp.getInt("intimacy", 0); }
     public void addIntimacy(int n) { sp.edit().putInt("intimacy", Math.max(0, Math.min(9999, intimacy() + n))).apply(); }
+
+    /** 门廊黑名单：按名字屏蔽某人的明信片（只存本机）。 */
+    public String blockedNames() { return sp.getString("blocked_names", ""); }
+    public void setBlockedNames(String v) { sp.edit().putString("blocked_names", v).apply(); }
+    public boolean isBlocked(String name) {
+        if (name == null || name.isEmpty()) return false;
+        for (String n : blockedNames().split("[,\n]")) if (n.trim().equals(name)) return true;
+        return false;
+    }
+    public void blockName(String name) {
+        if (name == null || name.isEmpty() || isBlocked(name)) return;
+        String cur = blockedNames();
+        setBlockedNames(cur.isEmpty() ? name : cur + "," + name);
+    }
+    public void unblockName(String name) {
+        java.util.List<String> keep = new java.util.ArrayList<>();
+        for (String n : blockedNames().split("[,\n]")) if (!n.trim().isEmpty() && !n.trim().equals(name)) keep.add(n.trim());
+        setBlockedNames(String.join(",", keep));
+    }
 
     public boolean nightQuiet() { return sp.getBoolean("night_quiet", true); }
     public void setNightQuiet(boolean v) { sp.edit().putBoolean("night_quiet", v).apply(); }
