@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
     private TextView stageLine;
     private TextView statusCapsule;
     private LinearLayout rootView;
+    private LinearLayout tabBar;
+    private View tabMark;
     private View stageRoot;
     private android.widget.ImageView stageBgImage;
     private View stageBgDim;
@@ -86,6 +88,7 @@ public class MainActivity extends Activity {
     private EditText blackEdit;
     private final java.util.Map<String, TextView> statusChips = new java.util.HashMap<>();
     private final java.util.Map<String, Button> modeChips = new java.util.HashMap<>();
+    private final java.util.Map<String, TextView> modeMarks = new java.util.HashMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private volatile boolean pairing = false;
 
@@ -195,6 +198,13 @@ public class MainActivity extends Activity {
         return text(s, 15, 0xFF9A86C8, true);
     }
 
+    /** 卡外分组小标题（参考实现：15sp 灰色，放在卡片上方）。 */
+    private TextView groupLabel(String s) {
+        TextView t = text(s, 15, 0xFF9A86C8, true);
+        t.setPadding(dp(4), dp(18), 0, 0);
+        return t;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -262,10 +272,29 @@ public class MainActivity extends Activity {
     // ---------- 页签 ----------
 
     private View buildTabBar() {
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setBackgroundColor(0xFFFFFBFD);
+        // 顶边一条极淡分隔线（和参考实现一样，页签栏与页面同底）
+        View divider = new View(this);
+        divider.setBackgroundColor(0xFFF1EAFB);
+        FrameLayout.LayoutParams dvLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dvLp.gravity = Gravity.TOP;
+        wrap.addView(divider, dvLp);
+
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackgroundColor(0xFFFFFBFD);
+        bar.setBackgroundColor(0x00000000); // 透明，露出下面滑动的选中胶囊
         bar.setPadding(dp(10), dp(6), dp(10), dp(8));
+        tabBar = bar;
+        // 选中态：图标后面那颗滑动的横向胶囊（54×28dp），切换时滑过去
+        tabMark = new View(this);
+        GradientDrawable markBg = new GradientDrawable();
+        markBg.setCornerRadius(dp(14));
+        markBg.setColor(0xFFFFE3EF);
+        tabMark.setBackground(markBg);
+        FrameLayout.LayoutParams mkLp = new FrameLayout.LayoutParams(dp(54), dp(28));
+        wrap.addView(tabMark, mkLp);
         String[][] tabs = {{"home", "小屋"}, {"memory", "记忆"},
                 {"tasks", "交代"}, {"porch", "门廊"}, {"her", "她"}};
         int[] tabKinds = {IconView.HOME, IconView.BOOK, IconView.BELL, IconView.HEART, IconView.PERSON};
@@ -291,13 +320,40 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) lp.leftMargin = dp(6);
             tab.setLayoutParams(lp);
+            tab.setTag(t[0]);
             tab.setContentDescription(t[1] + "页签");
             tab.setOnClickListener(v -> switchTab(t[0]));
             tabViews.put(t[0], label);
             tabIcons.put(t[0], iconWrap);
             bar.addView(tab);
         }
-        return bar;
+        wrap.addView(bar, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        wrap.post(() -> moveTabMark(currentTab, false));
+        wrap.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+            if (r - l != orr - ol) v.post(() -> moveTabMark(currentTab, false));
+        });
+        return wrap;
+    }
+
+    /** 把选中态的滑动胶囊挪到某个页签的图标后面。 */
+    private void moveTabMark(String name, boolean animate) {
+        if (tabMark == null || tabBar == null) return;
+        View target = null;
+        for (int i = 0; i < tabBar.getChildCount(); i++) {
+            View child = tabBar.getChildAt(i);
+            if (child.getTag() != null && name.equals(child.getTag())) { target = child; break; }
+        }
+        if (target == null || target.getWidth() == 0) return;
+        float tx = target.getLeft() + (target.getWidth() - dp(54)) / 2f;
+        float ty = target.getTop() + dp(2);
+        tabMark.animate().cancel();
+        if (animate) {
+            tabMark.animate().translationX(tx).translationY(ty).setDuration(220).start();
+        } else {
+            tabMark.setTranslationX(tx);
+            tabMark.setTranslationY(ty);
+        }
     }
 
     private void switchTab(String name) {
@@ -310,10 +366,7 @@ public class MainActivity extends Activity {
                 e.getValue().animate().alpha(1f).setDuration(150).start();
             }
         }
-        for (java.util.Map.Entry<String, View> e : tabIcons.entrySet()) {
-            boolean active = e.getKey().equals(name);
-            e.getValue().setBackground(active ? rounded(0xFFFFE3EF, 16) : null); // 图标后胶囊高亮
-        }
+        moveTabMark(name, true);
         for (java.util.Map.Entry<String, TextView> e : tabViews.entrySet()) {
             e.getValue().setTextColor(e.getKey().equals(name) ? 0xFF5B4A8A : 0xFFB8A6D9);
         }
@@ -1320,7 +1373,7 @@ public class MainActivity extends Activity {
             row.setPadding(0, dp(8), 0, 0);
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
-            TextView body = text(m.optString("text", ""), 14, 0xFF333340, false);
+            TextView body = text(m.optString("text", ""), 16, 0xFF333340, false);
             col.addView(body);
             long at = m.optLong("at", 0);
             if (at > 0) {
@@ -1986,18 +2039,21 @@ public class MainActivity extends Activity {
         herCol.addView(intimacyLine);
         herHead.addView(herCol);
         root.addView(herHead);
+        root.addView(groupLabel("连接与权限"));
         root.addView(buildStatusCard());
         root.addView(buildPermissionCard());
+        root.addView(buildAssistantCard());
+        root.addView(groupLabel("陪伴"));
         root.addView(buildModeCard());
+        root.addView(buildHourlyCapCard());
+        root.addView(buildProjectionCard());
+        root.addView(groupLabel("她"));
         root.addView(buildModelCard());
         root.addView(buildVoiceCard());
-        root.addView(buildNoticeCard());
         root.addView(buildThemeCard());
-        root.addView(buildAssistantCard());
-        root.addView(buildProjectionCard());
+        root.addView(buildNoticeCard());
         root.addView(buildBlacklistCard());
-        root.addView(buildHourlyCapCard());
-        TextView footer = text("Muse 小宠物 v3.4 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
+        TextView footer = text("Muse 小宠物 v3.5 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
@@ -2319,63 +2375,68 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    /** 参考实现那种设置行：左标题+灰副标，右值/勾，行高 64dp。 */
+    private LinearLayout settingRow(String title, String subtitle, View right, Runnable onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(64));
+        row.setPadding(dp(4), dp(8), dp(4), dp(8));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(text(title, 15, 0xFF4A3A75, false));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView st = text(subtitle, 12, 0xFF9A86C8, false);
+            st.setPadding(0, dp(2), 0, 0);
+            col.addView(st);
+        }
+        row.addView(col);
+        if (right != null) row.addView(right);
+        if (onClick != null) row.setOnClickListener(v -> onClick.run());
+        return row;
+    }
+
     private View buildModeCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("陪你看屏幕"));
         String[][] modes = {
-                {"quiet", "🌙 安静\n60 秒看一眼"}, {"daily", "🌸 日常\n30 秒看一眼"},
-                {"roast", "💜 吐槽\n15 秒看一眼"}, {"together", "👁 一起看\n8 秒看一眼"},
+                {"quiet", "安静", "60 秒看一眼"}, {"daily", "日常", "30 秒看一眼"},
+                {"roast", "吐槽", "15 秒看一眼"}, {"together", "一起看", "8 秒看一眼"},
         };
-        for (int row = 0; row < 2; row++) {
-            LinearLayout r = new LinearLayout(this);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            for (int col = 0; col < 2; col++) {
-                String[] m = modes[row * 2 + col];
-                Button chip = new Button(this);
-                chip.setText(m[1]);
-                chip.setTextSize(13);
-                chip.setPadding(dp(8), dp(8), dp(8), dp(8));
-                chip.setMinHeight(dp(52));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lp.topMargin = dp(8);
-                if (col == 1) lp.leftMargin = dp(8);
-                chip.setLayoutParams(lp);
-                chip.setOnClickListener(v -> {
-                    prefs.setMode(m[0]);
-                    Api.postState(prefs, PetService.isRunning());
-                    refreshStatus();
-                    Toast.makeText(this, "档位已切换", Toast.LENGTH_SHORT).show();
-                });
-                modeChips.put(m[0], chip);
-                r.addView(chip);
-            }
-            card.addView(r);
+        modeMarks.clear();
+        for (String[] m : modes) {
+            TextView mark = text(prefs.mode().equals(m[0]) ? "✓" : "", 16, 0xFFB79CED, true);
+            mark.setPadding(dp(8), 0, dp(4), 0);
+            modeMarks.put(m[0], mark);
+            final String key = m[0];
+            card.addView(settingRow(m[1], m[2], mark, () -> {
+                prefs.setMode(key);
+                Api.postState(prefs, PetService.isRunning());
+                refreshStatus();
+                for (java.util.Map.Entry<String, TextView> e : modeMarks.entrySet()) {
+                    e.getValue().setText(e.getKey().equals(key) ? "✓" : "");
+                }
+                Toast.makeText(this, "档位已切换", Toast.LENGTH_SHORT).show();
+            }));
         }
         Switch nightSwitch = museSwitch();
-        nightSwitch.setText("夜间安静 · 23:00–07:00 她小声陪你");
-        nightSwitch.setTextSize(13);
-        nightSwitch.setTextColor(0xFF6B5B95);
         nightSwitch.setChecked(prefs.nightQuiet());
-        nightSwitch.setPadding(0, dp(12), 0, 0);
         nightSwitch.setOnCheckedChangeListener((v, checked) -> {
             prefs.setNightQuiet(checked);
             Api.postState(prefs, PetService.isRunning());
             refreshStatus();
         });
-        card.addView(nightSwitch);
+        card.addView(settingRow("夜间安静", "23:00–07:00 她小声陪你", nightSwitch, null));
         Switch recordSwitch = museSwitch();
-        recordSwitch.setText("只记不说 · 安静陪着，不冒泡");
-        recordSwitch.setTextSize(13);
-        recordSwitch.setTextColor(0xFF6B5B95);
         recordSwitch.setChecked(prefs.recordOnly());
-        recordSwitch.setPadding(0, dp(6), 0, 0);
         recordSwitch.setOnCheckedChangeListener((v, checked) -> {
             prefs.setRecordOnly(checked);
             Api.postState(prefs, PetService.isRunning());
             refreshStatus();
         });
-        card.addView(recordSwitch);
+        card.addView(settingRow("只记不说", "安静陪着，不冒泡", recordSwitch, null));
         TextView cmdHint = text("小贴士：在聊天里回我「别看了」「安静一会儿」「继续看」「话多一点」，我会立刻照做。聊天记录也在 Muse 的「邪王真眼陪看记录」空间里。密码、银行、支付页面我会自动跳过不看。", 12, 0xFF9A86C8, false);
         cmdHint.setPadding(0, dp(10), 0, 0);
         card.addView(cmdHint);
@@ -3204,11 +3265,8 @@ public class MainActivity extends Activity {
         long muteLeft = prefs.mutedUntil() - System.currentTimeMillis();
         setChip("mute", muted ? "🌙 静音" + (muteLeft / 60000 + 1) + "分" : "🌙 没静音", !muted);
 
-        for (java.util.Map.Entry<String, Button> e : modeChips.entrySet()) {
-            boolean active = e.getKey().equals(prefs.mode());
-            e.getValue().setTextColor(active ? Color.WHITE : 0xFF5B4A8A);
-            e.getValue().setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16,
-                    active ? 0xFFE56AA0 : 0xFFFFC7DC));
+        for (java.util.Map.Entry<String, TextView> e : modeMarks.entrySet()) {
+            e.getValue().setText(e.getKey().equals(prefs.mode()) ? "✓" : "");
         }
 
         setPetSprite(paused || muted || night ? R.drawable.pet_sleep : R.drawable.pet_idle);
