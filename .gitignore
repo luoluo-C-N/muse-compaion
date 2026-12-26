@@ -1,3 +1,6 @@
 
 
-# Live2D 瑙掕壊璧勬簮锛堢増鏉冨彈闄愶紝鏈湴淇濈暀锛塦nlive2d/packs/
+# Live2D 角色资源：仅库内六花入库，其余（游戏提取物）本地保留
+live2d/packs/*
+!live2d/packs/rikka/
+!live2d/packs/rikka-plain/
