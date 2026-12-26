@@ -1176,6 +1176,7 @@ public class MainActivity extends Activity {
         segAll.setOnClickListener(v -> setMemoryFilter("all"));
         segHers.setOnClickListener(v -> setMemoryFilter("hers"));
         root.addView(seg);
+        root.addView(groupLabel("陪看记忆"));
         root.addView(buildMemorySwitchCard());
         root.addView(buildMemoriesCard());
         root.addView(buildMemoryCard());
@@ -1579,7 +1580,8 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(sticker(done ? 0xFFF3EFFF : 0xFFFFFBFD, 16,
                     done ? 0xFFE7DBFF : 0xFFFFE3EF));
-            row.setPadding(dp(10), dp(8), dp(6), dp(8));
+            row.setPadding(dp(10), dp(10), dp(6), dp(10));
+            row.setMinimumHeight(dp(64));
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             rlp.topMargin = dp(8);
@@ -1748,18 +1750,10 @@ public class MainActivity extends Activity {
         card1.addView(copy, copylp);
         root.addView(card1);
 
-        LinearLayout card2 = card();
-        card2.addView(sectionTitle("收朋友的明信片"));
-        porchImport = field("", "把朋友发的口令粘到这里");
-        porchImport.setSingleLine(false);
-        card2.addView(porchImport);
-        Button imp = button("收进手账本", 0xFFB79CED, Color.WHITE);
-        imp.setOnClickListener(v -> importPostcard());
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ilp.topMargin = dp(8);
-        card2.addView(imp, ilp);
-        root.addView(card2);
+        TextView importValue = herValueText();
+        importValue.setText("粘贴口令");
+        root.addView(settingRow("收朋友的明信片", "把朋友发的口令粘进来，收进手账本", importValue,
+                () -> showCardDialog("收朋友的明信片", buildImportCard())));
 
         LinearLayout card3 = card();
         card3.addView(sectionTitle("明信片手账本"));
@@ -1772,6 +1766,21 @@ public class MainActivity extends Activity {
         root.addView(card3);
         renderPostcards();
         return scroll;
+    }
+
+    private View buildImportCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("收朋友的明信片"));
+        porchImport = field("", "把朋友发的口令粘到这里");
+        porchImport.setSingleLine(false);
+        card.addView(porchImport);
+        Button imp = button("收进手账本", 0xFFB79CED, Color.WHITE);
+        imp.setOnClickListener(v -> importPostcard());
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ilp.topMargin = dp(8);
+        card.addView(imp, ilp);
+        return card;
     }
 
     private EditText field(String value, String hint) {
