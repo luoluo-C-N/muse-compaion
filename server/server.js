@@ -121,6 +121,15 @@ function clientIp(req) {
 // ---- 发言节流（借鉴 DSH Go 节奏设计，服务端强制）----
 const SPEAK_GAP_MS = { quiet: 180000, daily: 60000, roast: 30000, together: 12000 };
 const HOURLY_CAP = { quiet: 10, daily: 20, roast: 30, together: 40 };
+// 主人可以自己定「每小时最多说几句」：0 = 不限，最高 60；不传/不合法就跟随档位默认。
+function resolveHourlyCap(device, mode){
+  const raw = device && device.hourly_cap;
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const n = Math.floor(raw);
+    if (n >= 0) return Math.min(60, n);
+  }
+  return HOURLY_CAP[mode] || 20;
+}
 const FRAME_TTL_MS = 120000;
 // 固定按主人所在的东八区切日，避免服务器在 UTC 时“今日”在北京时间早上 8 点跳变。
 const DAY_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -170,6 +179,38 @@ function normSalience(v){
 function mindsBusyBlocks(mode, busy, urgent, inReplyTo){
   return !!busy && MINDS_BUSY_MODES.has(mode) && !urgent && !inReplyTo;
 }
+// 最近一小时的看屏帧时间，只在内存里，用来判断「深夜还在刷手机」。不落盘。
+let frameTimes = [];
+const FRAME_WINDOW_MS = 60 * 60000;
+function noteFrameTime(now){
+  frameTimes.push(now);
+  const cut = now - FRAME_WINDOW_MS;
+  while (frameTimes.length && frameTimes[0] < cut) frameTimes.shift();
+  if (frameTimes.length > 500) frameTimes = frameTimes.slice(-500);
+}
+function framesLastHour(now){
+  const cut = now - FRAME_WINDOW_MS;
+  return frameTimes.filter(t => t >= cut).length;
+}
+
+// 存在感信号：给 Muse 判断「该不该主动开口」用的几个数，不替她决定。
+// 深夜窗口沿用夜间安静的 23:00–07:00，按东八区算。
+const NIGHT_START_HOUR = 23, NIGHT_END_HOUR = 7;
+const HOUR_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', hour12: false });
+function localHour(now){ return Number(HOUR_FMT.format(new Date(now))); }
+function isNightHour(hour){ return hour >= NIGHT_START_HOUR || hour < NIGHT_END_HOUR; }
+function presenceSignals(now, st, frames){
+  const hour = localHour(now);
+  return {
+    local_hour: hour,
+    night: isNightHour(hour),
+    idle_minutes: st.last_user_reply_at ? Math.floor((now - st.last_user_reply_at) / 60000) : null,
+    quiet_minutes: st.last_reply_at ? Math.floor((now - st.last_reply_at) / 60000) : null,
+    frames_last_hour: frames,
+    unanswered: st.unanswered || 0,
+  };
+}
+
 // ---- 她记得的事（长期记忆）----
 // 由 Muse 自己写成一句叙事（不是聊天记录复述）；手机端可看、可单条删、可清空。
 const MEMORY_MAX_ITEMS = 200;
@@ -178,6 +219,21 @@ function normalizeMemoryText(v){
   const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
   if (!t) return null;
   return t.length > MEMORY_TEXT_MAX ? t.slice(0, MEMORY_TEXT_MAX) : t;
+}
+// 自动想起（lite）：把最近几条「她记得的事」随 pending 一起给 Muse，
+// 让她接得上旧梗。只给最近的几条，不做 embedding 检索、不猜相关性。
+const RECALL_MAX = 5;
+function recentMemories(list, max){
+  if (!Array.isArray(list)) return [];
+  return list.slice(-(max || RECALL_MAX)).reverse().map(m => ({ id: m.id, text: m.text, at: m.at }));
+}
+// 改一条记忆的正文；id 必须存在，正文按同样规则归一，空的不收。
+function updateMemory(list, id, text){
+  if (!Array.isArray(list) || typeof id !== 'number') return false;
+  const t = normalizeMemoryText(text);
+  if (!t) return false;
+  for (const m of list) if (m.id === id) { m.text = t; return true; }
+  return false;
 }
 function pushMemory(list, id, text, at){
   const item = { id, text, at };
@@ -248,8 +304,8 @@ function throttleCheck(now, text, force, opts){
   if(state.last_user_reply_at && now-state.last_user_reply_at<3000) return {reason:'user_just_spoke',retry_after_ms:3000-(now-state.last_user_reply_at)};
   const gap=SPEAK_GAP_MS[mode]||60000;
   if(state.last_reply_at && now-state.last_reply_at<gap) return {reason:'speak_gap',retry_after_ms:gap-(now-state.last_reply_at),mode};
-  const cap=HOURLY_CAP[mode]||20;
-  if(repliesLastHour(now)>=cap) return {reason:'hourly_cap',retry_after_ms:3600000,cap};
+  const cap=resolveHourlyCap(dev, mode);
+  if(cap > 0 && repliesLastHour(now)>=cap) return {reason:'hourly_cap',retry_after_ms:3600000,cap};
   const recent=state.history.filter(h=>h.type==='muse'&&now-h.at<30*60000);
   for(const h of recent) if(similarity(h.text,text)>=0.7) return {reason:'duplicate_30min',retry_after_ms:30*60000-(now-h.at)};
   return null;
@@ -343,9 +399,13 @@ const server = http.createServer(async (req, res) => {
           device: state.device,
           events: state.events.slice(-20),
           last_reply_at: state.last_reply_at || 0,
-          speak_gap_ms: SPEAK_GAP_MS, hourly_cap: HOURLY_CAP, replies_last_hour: repliesLastHour(now),
+          speak_gap_ms: SPEAK_GAP_MS, hourly_cap: HOURLY_CAP,
+          hourly_cap_effective: resolveHourlyCap(state.device, (state.device||{}).effective_mode || (state.device||{}).mode || 'daily'),
+          replies_last_hour: repliesLastHour(now),
           last_frame_at: state.last_frame_at||0, last_user_reply_at: state.last_user_reply_at||0,
           unanswered: state.unanswered||0, capture_multiplier: captureMultiplier(), stats_today: statsToday(now),
+          signals: presenceSignals(now, state, framesLastHour(now)),
+          memories: (state.device && state.device.memory_enabled) ? recentMemories(state.memories, RECALL_MAX) : [],
         });
       }
       if (p === '/admin/approve' && req.method === 'POST') {
@@ -422,6 +482,13 @@ const server = http.createServer(async (req, res) => {
         const limit = Math.min(MEMORY_MAX_ITEMS, Math.max(1, Number(url.searchParams.get('limit') || 50)));
         return json(res, 200, { memories: state.memories.slice(-limit), total: state.memories.length });
       }
+      if (p === '/admin/memory/update' && req.method === 'POST') {
+        const body = await readJson(req);
+        const ok = updateMemory(state.memories, body.id, body.text);
+        if (!ok) return json(res, 400, { error: 'bad_update', hint: 'id 不存在，或者正文为空' });
+        save();
+        return json(res, 200, { ok: true });
+      }
       if (p === '/admin/memory/delete' && req.method === 'POST') {
         const body = await readJson(req);
         if (body.clear) { state.memories = []; save(); return json(res, 200, { ok: true, cleared: true }); }
@@ -489,7 +556,7 @@ const server = http.createServer(async (req, res) => {
         const old = state.pending.shift();
         try { fs.unlinkSync(path.join(DATA, old.file)); } catch {}
       }
-      state.last_frame_at = now; bumpStat(now,'frames'); purgeExpiredFrames(now);
+      state.last_frame_at = now; bumpStat(now,'frames'); purgeExpiredFrames(now); noteFrameTime(now);
       scheduleSave();
       return json(res, 200, { ok: true, seq });
     }
@@ -529,6 +596,13 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { memories: state.memories.slice(-limit), total: state.memories.length,
         enabled: !!(state.device || {}).memory_enabled });
     }
+    if (p === '/memory/update' && req.method === 'POST') {
+      const body = await readJson(req);
+      const ok = updateMemory(state.memories, body.id, body.text);
+      if (!ok) return json(res, 400, { error: 'bad_update', hint: 'id 不存在，或者正文为空' });
+      save();
+      return json(res, 200, { ok: true });
+    }
     if (p === '/memory/delete' && req.method === 'POST') {
       const body = await readJson(req);
       if (body.clear) { state.memories = []; save(); return json(res, 200, { ok: true, cleared: true }); }
@@ -554,7 +628,9 @@ const server = http.createServer(async (req, res) => {
     if (p === '/state' && req.method === 'POST') {
       const body = await readJson(req);
       const busy = !!body.busy;
-      state.device = { watching: !!body.watching, mode: normMode(body.mode, 'daily'), effective_mode: normMode(body.effective_mode, normMode(body.mode, 'daily')), muted_until: Number(body.muted_until) || 0, paused: !!body.paused, record_only: !!body.record_only, night_quiet: body.night_quiet !== false, memory_enabled: !!body.memory_enabled, busy, busy_at: busy ? now : 0, at: now };
+      state.device = { watching: !!body.watching, mode: normMode(body.mode, 'daily'), effective_mode: normMode(body.effective_mode, normMode(body.mode, 'daily')), muted_until: Number(body.muted_until) || 0, paused: !!body.paused, record_only: !!body.record_only, night_quiet: body.night_quiet !== false, memory_enabled: !!body.memory_enabled, busy, busy_at: busy ? now : 0,
+        hourly_cap: (typeof body.hourly_cap === 'number' && Number.isFinite(body.hourly_cap) && body.hourly_cap >= 0)
+          ? Math.min(60, Math.floor(body.hourly_cap)) : null, at: now };
       save();
       return json(res, 200, { ok: true });
     }
@@ -569,4 +645,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, recentMemories, presenceSignals, localHour, isNightHour, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, SPEAK_GAP_MS, HOURLY_CAP, resolveHourlyCap, MINDS_BUSY_MODES, BUSY_FRESH_MS };
