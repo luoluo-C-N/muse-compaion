@@ -211,6 +211,13 @@ function normalizeMemoryText(v){
   if (!t) return null;
   return t.length > MEMORY_TEXT_MAX ? t.slice(0, MEMORY_TEXT_MAX) : t;
 }
+// 自动想起（lite）：把最近几条「她记得的事」随 pending 一起给 Muse，
+// 让她接得上旧梗。只给最近的几条，不做 embedding 检索、不猜相关性。
+const RECALL_MAX = 5;
+function recentMemories(list, max){
+  if (!Array.isArray(list)) return [];
+  return list.slice(-(max || RECALL_MAX)).reverse().map(m => ({ id: m.id, text: m.text, at: m.at }));
+}
 function pushMemory(list, id, text, at){
   const item = { id, text, at };
   list.push(item);
@@ -379,6 +386,7 @@ const server = http.createServer(async (req, res) => {
           last_frame_at: state.last_frame_at||0, last_user_reply_at: state.last_user_reply_at||0,
           unanswered: state.unanswered||0, capture_multiplier: captureMultiplier(), stats_today: statsToday(now),
           signals: presenceSignals(now, state, framesLastHour(now)),
+          memories: recentMemories(state.memories, RECALL_MAX),
         });
       }
       if (p === '/admin/approve' && req.method === 'POST') {
@@ -602,4 +610,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, presenceSignals, localHour, isNightHour, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, recentMemories, presenceSignals, localHour, isNightHour, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };

@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, presenceSignals, localHour, isNightHour, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, recentMemories, presenceSignals, localHour, isNightHour, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -250,3 +250,23 @@ test('信号里带上是深夜还是白天', () => {
   const noon = presenceSignals(Date.UTC(2026, 0, 1, 4, 0), {}, 0);     // 北京 12:00
   assert.equal(noon.night, false);
   assert.equal(noon.local_hour, 12);});
+
+// ---- 自动想起（lite）----
+test('自动想起只取最近几条，且新的在前', () => {
+  const list = [];
+  for (let i = 1; i <= 10; i++) pushMemory(list, i, '第' + i + '条', i * 1000);
+  const got = recentMemories(list, 3);
+  assert.equal(got.length, 3);
+  assert.equal(got[0].id, 10);
+  assert.equal(got[2].id, 8);
+  assert.equal(got[0].text, '第10条');
+});
+
+test('自动想起默认取 5 条，空列表返回空数组', () => {
+  const list = [];
+  for (let i = 1; i <= 8; i++) pushMemory(list, i, 'x' + i, i);
+  assert.equal(recentMemories(list).length, RECALL_MAX);
+  assert.equal(RECALL_MAX, 5);
+  assert.deepEqual(recentMemories([]), []);
+  assert.deepEqual(recentMemories(null), []);
+});

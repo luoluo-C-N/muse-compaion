@@ -179,3 +179,11 @@ live2d/pack/character/<model 文件与纹理>
 - `docs/gap-summary.md` 对照 DSH Go 的差距汇总
 - `docs/ui-study.md` 原项目 UI 研究与精细优化清单
 - `REVIEW.md` 给外部评审者的说明
+
+## 记忆的「自动想起」（lite）
+
+`/admin/pending` 里会带 `memories`：最近 5 条「她记得的事」（新的在前，含 id / text / at）。Muse 的 hooks 直接读，就能接得上旧梗。
+
+- **只给最近的几条**，不做 embedding 检索、不猜相关性——相关性判断留给 Muse 本人。
+- 没有记忆时是空数组。
+- 这是「存着给她看」到「自动出现在上下文里」的最小一步；真要做检索再说。
