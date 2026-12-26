@@ -277,7 +277,7 @@ const server = http.createServer(async (req, res) => {
         // 否则随便填一个值就能绕过全部发言节流。
         let replyTo = null;
         if (body.in_reply_to !== undefined && body.in_reply_to !== null) {
-          const s = Number(body.in_reply_to);
+          const s = typeof body.in_reply_to === 'number' ? body.in_reply_to : NaN;
           const hit = state.history.find(h => h.seq === s && h.type === 'user' && now - h.at < 10 * 60 * 1000);
           if (!hit || state.used_replies.includes(s)) {
             return json(res, 400, { error: 'bad_in_reply_to', hint: '必须是最近10分钟内未回过的用户消息 seq' });
