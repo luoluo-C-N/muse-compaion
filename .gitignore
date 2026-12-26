@@ -1,5 +1,3 @@
-
-
 # Live2D 角色资源：仅库内六花入库，其余（游戏提取物）本地保留
 live2d/packs/*
 !live2d/packs/rikka/
