@@ -64,7 +64,28 @@ public final class Themes {
             0xF0242438, 0xFFC0A6F5, 0xFF2E2942,
             0xFFF3F1FA, 0xFFA9A6C4, 0xFF7C7996, 0xFF34314E, 0xFF191927, true);
 
-    public static final Palette[] ALL = {PINK, MINT, LILAC, SKY, AMBER, DUSK, NIGHT};
+    // 三套「同一设计、只换强调色」：底、卡、字、间隔全部共用，只差 accent / accentSoft / 光晕。
+    // 与原型 muse-ui-redesign.html 的 data-accent 一一对应。
+    public static final Palette INK_BLUE = new Palette("ink_blue", "冷蓝",
+            0xFF0B0D12, 0xFF08090C,
+            0xFF1F2540, 0xFF171C2E, 0xFF111420,
+            0xF0141619, 0xFF7FA8FF, 0xFF1B2438,
+            0xFFF0F2F5, 0xFF9BA2AE, 0xFF6B7280, 0xFF262A33, 0xFF0A0B0E, true);
+
+    public static final Palette INK_TEAL = new Palette("ink_teal", "深青",
+            0xFF0A1113, 0xFF07090A,
+            0xFF12292A, 0xFF0F2022, 0xFF0B1718,
+            0xF0141619, 0xFF6FD3B8, 0xFF15342F,
+            0xFFF0F2F5, 0xFF9BA2AE, 0xFF6B7280, 0xFF25302F, 0xFF0A0B0E, true);
+
+    public static final Palette INK_CLAY = new Palette("ink_clay", "炭棕",
+            0xFF12100C, 0xFF0A0807,
+            0xFF2A1C15, 0xFF22160F, 0xFF19100A,
+            0xF0141619, 0xFFE09173, 0xFF33221B,
+            0xFFF0F2F5, 0xFF9BA2AE, 0xFF6B7280, 0xFF2F2823, 0xFF0A0B0E, true);
+
+    public static final Palette[] ALL = {INK_BLUE, INK_TEAL, INK_CLAY,
+            PINK, MINT, LILAC, SKY, AMBER, DUSK, NIGHT};
 
     private Themes() {}
 
