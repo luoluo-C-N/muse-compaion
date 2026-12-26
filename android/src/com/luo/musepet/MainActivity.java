@@ -690,20 +690,10 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         applyTheme();
 
-        String[][] deco = {
-                {"✿", "16", "24", "70", "#F7A8C4"}, {"✦", "13", "320", "90", "#B79CED"},
-                {"✿", "12", "300", "300", "#F7A8C4"}, {"✦", "14", "40", "260", "#E56AA0"},
-                {"✦", "11", "330", "200", "#E56AA0"}, {"✿", "11", "70", "150", "#F7A8C4"},
-        };
-        for (String[] d : deco) {
-            TextView t = text(d[0], Integer.parseInt(d[1]), Color.parseColor(d[4]), false);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = dp(Integer.parseInt(d[2]));
-            lp.topMargin = dp(Integer.parseInt(d[3]));
-            t.setLayoutParams(lp);
-            stage.addView(t);
-        }
+        // 背景装饰层：星点 + 花瓣（Canvas 画，按屏幕比例定位）
+        StageBackdrop deco = new StageBackdrop(this);
+        stage.addView(deco, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         statusCapsule = text("Muse · 在陪你", 13, 0xFF5B4A8A, true);
         statusCapsule.setGravity(Gravity.CENTER);
@@ -1186,6 +1176,7 @@ public class MainActivity extends Activity {
         segAll.setOnClickListener(v -> setMemoryFilter("all"));
         segHers.setOnClickListener(v -> setMemoryFilter("hers"));
         root.addView(seg);
+        root.addView(groupLabel("陪看记忆"));
         root.addView(buildMemorySwitchCard());
         root.addView(buildMemoriesCard());
         root.addView(buildMemoryCard());
@@ -1589,7 +1580,8 @@ public class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(sticker(done ? 0xFFF3EFFF : 0xFFFFFBFD, 16,
                     done ? 0xFFE7DBFF : 0xFFFFE3EF));
-            row.setPadding(dp(10), dp(8), dp(6), dp(8));
+            row.setPadding(dp(10), dp(10), dp(6), dp(10));
+            row.setMinimumHeight(dp(64));
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             rlp.topMargin = dp(8);
@@ -1758,18 +1750,10 @@ public class MainActivity extends Activity {
         card1.addView(copy, copylp);
         root.addView(card1);
 
-        LinearLayout card2 = card();
-        card2.addView(sectionTitle("收朋友的明信片"));
-        porchImport = field("", "把朋友发的口令粘到这里");
-        porchImport.setSingleLine(false);
-        card2.addView(porchImport);
-        Button imp = button("收进手账本", 0xFFB79CED, Color.WHITE);
-        imp.setOnClickListener(v -> importPostcard());
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ilp.topMargin = dp(8);
-        card2.addView(imp, ilp);
-        root.addView(card2);
+        TextView importValue = herValueText();
+        importValue.setText("粘贴口令");
+        root.addView(settingRow("收朋友的明信片", "把朋友发的口令粘进来，收进手账本", importValue,
+                () -> showCardDialog("收朋友的明信片", buildImportCard())));
 
         LinearLayout card3 = card();
         card3.addView(sectionTitle("明信片手账本"));
@@ -1782,6 +1766,21 @@ public class MainActivity extends Activity {
         root.addView(card3);
         renderPostcards();
         return scroll;
+    }
+
+    private View buildImportCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("收朋友的明信片"));
+        porchImport = field("", "把朋友发的口令粘到这里");
+        porchImport.setSingleLine(false);
+        card.addView(porchImport);
+        Button imp = button("收进手账本", 0xFFB79CED, Color.WHITE);
+        imp.setOnClickListener(v -> importPostcard());
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ilp.topMargin = dp(8);
+        card.addView(imp, ilp);
+        return card;
     }
 
     private EditText field(String value, String hint) {
@@ -3342,13 +3341,18 @@ public class MainActivity extends Activity {
         else line = "邪王真眼盯着你呢，回到桌面我陪你";
         stageLine.setText(line);
         if (statusCapsule != null) {
-            statusCapsule.setText(!paired ? "Muse · 等你配对"
-                    : !running ? "Muse · 出不来"
-                    : paused ? "Muse · 休息中"
-                    : muted ? "Muse · 安静中"
-                    : night ? "Muse · 小声陪你"
-                    : prefs.recordOnly() ? "Muse · 只记不说"
-                    : "Muse · 在陪你");
+            String status = !paired ? "等你配对"
+                    : !running ? "出不来"
+                    : paused ? "休息中"
+                    : muted ? "安静中"
+                    : night ? "小声陪你"
+                    : prefs.recordOnly() ? "只记不说"
+                    : "在陪你";
+            // 参考实现：名字深色、状态灰色（用 Span 分别上色）
+            android.text.SpannableString ss = new android.text.SpannableString("Muse · " + status);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF4A3A75), 0, 4, 0);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF9A86C8), 4, ss.length(), 0);
+            statusCapsule.setText(ss);
         }
         if (greetingLine != null) greetingLine.setText(greetingText());
 
