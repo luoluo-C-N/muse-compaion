@@ -165,6 +165,15 @@ live2d/pack/character/<model 文件与纹理>
 - 合法范围 0–60；0 表示不限；不合法/不传就回落档位默认。
 - `hourly_cap` 只在 `throttleCheck` 里生效，**不放宽间隔、去重这些规则**。
 
+## 录屏备用采集（MediaProjection，实验）
+
+无障碍 `takeScreenshot` 不可用时的备用抓屏路线。在「她」页开启，需要系统**录屏授权**，会常驻一条前台通知（Android 10+ 的硬性要求）。
+
+- 和主路线**同一套门槛**：锁屏、暂停、静音、键盘弹出、敏感页、黑名单/系统界面都不看（复用 `PetService.projectionAllowed()`）。
+- 上传规则一致：最小间隔 8 秒、最长边 960、JPEG 68、走同一个 `/frame` 接口。
+- 需要 `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PROJECTION` / `POST_NOTIFICATIONS` 权限。
+- 默认关；主路线正常时没必要开。
+
 ## 安全与运维要点
 
 - **管理接口双重把关**：`/admin/*` 要求本机直连，且请求里不能出现任何转发头（`cf-connecting-ip` / `x-forwarded-for` / `x-real-ip` / `forwarded` / `via` 等）。换反向代理时也不会漏判成管理员。

@@ -272,6 +272,34 @@ public class PetService extends AccessibilityService {
         } catch (Exception ignored) { f.delete(); }
     }
 
+    /**
+     * 录屏备用采集路线用：现在能不能看屏。
+     * 和主路线同一套门槛——锁屏、暂停、静音、键盘弹出、敏感页、黑名单/系统界面都不看。
+     */
+    static boolean projectionAllowed() {
+        PetService s = instance;
+        if (s == null || s.prefs == null) return false;
+        try {
+            if (s.prefs.paused()) return false;
+            if (System.currentTimeMillis() < s.prefs.mutedUntil()) return false;
+            KeyguardManager km = (KeyguardManager) s.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) return false;
+            if (s.isKeyboardVisible()) return false;
+            if (s.hasSensitiveNode()) return false;
+            String pkg = s.foregroundPkg;
+            if (pkg == null || pkg.isEmpty() || s.prefs.isBlacklisted(pkg) || s.isSystemUi(pkg)) return false;
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 录屏备用采集路线用：当前前台包名。 */
+    static String projectionPkg() {
+        PetService s = instance;
+        return s == null ? "" : (s.foregroundPkg == null ? "" : s.foregroundPkg);
+    }
+
     /** 旋转屏幕后把悬浮小人重新夹回新屏幕范围内。 */
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {

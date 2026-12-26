@@ -1885,6 +1885,7 @@ public class MainActivity extends Activity {
         root.addView(buildVoiceCard());
         root.addView(buildNoticeCard());
         root.addView(buildThemeCard());
+        root.addView(buildProjectionCard());
         root.addView(buildBlacklistCard());
         root.addView(buildHourlyCapCard());
         TextView footer = text("Muse 小宠物 v3.3 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
@@ -2634,6 +2635,73 @@ public class MainActivity extends Activity {
     private void bumpIntimacy() {
         prefs.addIntimacy(1);
         refreshIntimacy();
+    }
+
+    // ---------- 录屏备用采集 ----------
+    private static final int REQ_PROJECTION = 1004;
+    private TextView projectionStatus;
+
+    private View buildProjectionCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("录屏备用采集（实验）"));
+        TextView hint = text("无障碍截图不可用时的备用抓屏路线。需要系统录屏授权，会常驻一条通知。"
+                + "和主路线同一套门槛：锁屏、暂停、静音、键盘弹出、敏感页、黑名单都不看。",
+                12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(4), 0, dp(6));
+        card.addView(hint);
+        projectionStatus = text("", 12, 0xFF9A86C8, false);
+        projectionStatus.setPadding(0, 0, 0, dp(6));
+        card.addView(projectionStatus);
+        Button start = button("开启录屏备用采集（要授权）", 0xFFB79CED, Color.WHITE);
+        start.setOnClickListener(v -> {
+            try {
+                android.media.projection.MediaProjectionManager mpm =
+                        (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+                if (mpm == null) {
+                    Toast.makeText(this, "这台手机不支持录屏采集", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION);
+            } catch (Exception e) {
+                Toast.makeText(this, "打不开录屏授权", Toast.LENGTH_SHORT).show();
+            }
+        });
+        card.addView(start);
+        Button stop = button("停止录屏备用采集", 0xFFFFF3F7, 0xFF6B5B95);
+        stop.setOnClickListener(v -> {
+            stopService(new Intent(this, ProjectionService.class));
+            refreshProjectionStatus();
+            Toast.makeText(this, "停了", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(6);
+        card.addView(stop, slp);
+        refreshProjectionStatus();
+        return card;
+    }
+
+    private void refreshProjectionStatus() {
+        if (projectionStatus == null) return;
+        projectionStatus.setText(ProjectionService.isRunning()
+                ? "正在用录屏备用采集" : "没在跑（默认用无障碍截图）");
+        projectionStatus.setTextColor(ProjectionService.isRunning() ? 0xFF7ED6A5 : 0xFF9A86C8);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PROJECTION && resultCode == RESULT_OK && data != null) {
+            try {
+                Intent i = new Intent(this, ProjectionService.class);
+                i.putExtra(ProjectionService.EXTRA_RESULT_CODE, resultCode);
+                i.putExtra(ProjectionService.EXTRA_RESULT_DATA, data);
+                startForegroundService(i);
+                Toast.makeText(this, "录屏备用采集开了", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "起不来，可能是系统不让", Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private View buildBlacklistCard() {
