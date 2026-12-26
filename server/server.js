@@ -170,6 +170,38 @@ function normSalience(v){
 function mindsBusyBlocks(mode, busy, urgent, inReplyTo){
   return !!busy && MINDS_BUSY_MODES.has(mode) && !urgent && !inReplyTo;
 }
+// 最近一小时的看屏帧时间，只在内存里，用来判断「深夜还在刷手机」。不落盘。
+let frameTimes = [];
+const FRAME_WINDOW_MS = 60 * 60000;
+function noteFrameTime(now){
+  frameTimes.push(now);
+  const cut = now - FRAME_WINDOW_MS;
+  while (frameTimes.length && frameTimes[0] < cut) frameTimes.shift();
+  if (frameTimes.length > 500) frameTimes = frameTimes.slice(-500);
+}
+function framesLastHour(now){
+  const cut = now - FRAME_WINDOW_MS;
+  return frameTimes.filter(t => t >= cut).length;
+}
+
+// 存在感信号：给 Muse 判断「该不该主动开口」用的几个数，不替她决定。
+// 深夜窗口沿用夜间安静的 23:00–07:00，按东八区算。
+const NIGHT_START_HOUR = 23, NIGHT_END_HOUR = 7;
+const HOUR_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', hour12: false });
+function localHour(now){ return Number(HOUR_FMT.format(new Date(now))); }
+function isNightHour(hour){ return hour >= NIGHT_START_HOUR || hour < NIGHT_END_HOUR; }
+function presenceSignals(now, st, frames){
+  const hour = localHour(now);
+  return {
+    local_hour: hour,
+    night: isNightHour(hour),
+    idle_minutes: st.last_user_reply_at ? Math.floor((now - st.last_user_reply_at) / 60000) : null,
+    quiet_minutes: st.last_reply_at ? Math.floor((now - st.last_reply_at) / 60000) : null,
+    frames_last_hour: frames,
+    unanswered: st.unanswered || 0,
+  };
+}
+
 // ---- 她记得的事（长期记忆）----
 // 由 Muse 自己写成一句叙事（不是聊天记录复述）；手机端可看、可单条删、可清空。
 const MEMORY_MAX_ITEMS = 200;
@@ -346,6 +378,7 @@ const server = http.createServer(async (req, res) => {
           speak_gap_ms: SPEAK_GAP_MS, hourly_cap: HOURLY_CAP, replies_last_hour: repliesLastHour(now),
           last_frame_at: state.last_frame_at||0, last_user_reply_at: state.last_user_reply_at||0,
           unanswered: state.unanswered||0, capture_multiplier: captureMultiplier(), stats_today: statsToday(now),
+          signals: presenceSignals(now, state, framesLastHour(now)),
         });
       }
       if (p === '/admin/approve' && req.method === 'POST') {
@@ -489,7 +522,7 @@ const server = http.createServer(async (req, res) => {
         const old = state.pending.shift();
         try { fs.unlinkSync(path.join(DATA, old.file)); } catch {}
       }
-      state.last_frame_at = now; bumpStat(now,'frames'); purgeExpiredFrames(now);
+      state.last_frame_at = now; bumpStat(now,'frames'); purgeExpiredFrames(now); noteFrameTime(now);
       scheduleSave();
       return json(res, 200, { ok: true, seq });
     }
@@ -569,4 +602,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, presenceSignals, localHour, isNightHour, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };

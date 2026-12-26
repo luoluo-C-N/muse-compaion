@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, presenceSignals, localHour, isNightHour, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -208,3 +208,45 @@ test('未知/非字符串回落 talk', () => {
   // think 不在 10 种词表里（它是姿势不是情绪），应回落 talk
   assert.equal(normEmotion('think'), 'talk');
 });
+
+// ---- 存在感信号：给 Muse 判断「该不该主动开口」，不替她决定 ----
+test('本地小时按东八区算', () => {
+  // UTC 16:30 => 北京 00:30
+  assert.equal(localHour(Date.UTC(2026, 0, 1, 16, 30)), 0);
+  // UTC 15:30 => 北京 23:30
+  assert.equal(localHour(Date.UTC(2026, 0, 1, 15, 30)), 23);
+  // UTC 04:00 => 北京 12:00
+  assert.equal(localHour(Date.UTC(2026, 0, 1, 4, 0)), 12);
+});
+
+test('深夜窗口是 23:00–07:00', () => {
+  assert.equal(isNightHour(23), true);
+  assert.equal(isNightHour(0), true);
+  assert.equal(isNightHour(6), true);
+  assert.equal(isNightHour(7), false);
+  assert.equal(isNightHour(22), false);
+  assert.equal(isNightHour(12), false);
+});
+
+test('多久没说话按分钟算，从没说过就是 null', () => {
+  const now = 1_000_000_000;
+  const s = { last_user_reply_at: now - 12 * 60000, last_reply_at: now - 3 * 60000, unanswered: 2 };
+  const sig = presenceSignals(now, s, 7);
+  assert.equal(sig.idle_minutes, 12);
+  assert.equal(sig.quiet_minutes, 3);
+  assert.equal(sig.frames_last_hour, 7);
+  assert.equal(sig.unanswered, 2);
+
+  const empty = presenceSignals(now, {}, 0);
+  assert.equal(empty.idle_minutes, null);
+  assert.equal(empty.quiet_minutes, null);
+  assert.equal(empty.frames_last_hour, 0);
+});
+
+test('信号里带上是深夜还是白天', () => {
+  const night = presenceSignals(Date.UTC(2026, 0, 1, 15, 30), {}, 0);   // 北京 23:30
+  assert.equal(night.night, true);
+  assert.equal(night.local_hour, 23);
+  const noon = presenceSignals(Date.UTC(2026, 0, 1, 4, 0), {}, 0);     // 北京 12:00
+  assert.equal(noon.night, false);
+  assert.equal(noon.local_hour, 12);});
