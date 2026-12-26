@@ -164,9 +164,9 @@ public class MainActivity extends Activity {
         try {
             int[][] states = {{android.R.attr.state_checked}, {}};
             sw.setThumbTintList(new android.content.res.ColorStateList(states,
-                    new int[]{pal.accent, 0xFFFFFFFF}));
+                    new int[]{0xFFFFFFFF, pal.inkFaint}));
             sw.setTrackTintList(new android.content.res.ColorStateList(states,
-                    new int[]{pal.accentSoft, 0xFFE8E0F2}));
+                    new int[]{pal.accent, pal.rule}));
         } catch (Exception ignored) {}
         return sw;
     }
@@ -194,8 +194,18 @@ public class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(rounded(pal.card, 20));
-        l.setElevation(dp(2));
+        if (pal.dark) {
+            // 暗色：玻璃卡（一点描边 + 低阴影）
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(pal.card);
+            g.setCornerRadius(dp(20));
+            g.setStroke(dp(1), pal.rule);
+            l.setBackground(g);
+            l.setElevation(dp(1));
+        } else {
+            l.setBackground(rounded(pal.card, 20));
+            l.setElevation(dp(2));
+        }
         try { l.setOutlineSpotShadowColor(0x33A78FD0); } catch (Exception ignored) {}
         l.setPadding(dp(18), dp(16), dp(18), dp(16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -221,6 +231,11 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
+        // 一次性把老的默认「奶油粉」迁到夜景主题（用户自己选过的别动）
+        if (!prefs.nightMigrated()) {
+            if ("pink".equals(prefs.themeKey())) prefs.setThemeKey("night");
+            prefs.setNightMigrated(true);
+        }
         pal = Themes.byKey(prefs.themeKey());
         mood = CompanionState.parse(prefs.companionState(), System.currentTimeMillis());
 
@@ -431,7 +446,7 @@ public class MainActivity extends Activity {
             e.getValue().setTextColor(e.getKey().equals(name) ? pal.ink : pal.inkFaint);
         }
         for (java.util.Map.Entry<String, IconView> e : tabIconViews.entrySet()) {
-            e.getValue().setColor(e.getKey().equals(name) ? 0xFF8A5FA8 : pal.inkFaint);
+            e.getValue().setColor(e.getKey().equals(name) ? pal.accent : pal.inkFaint);
         }
         if ("home".equals(name)) {
             pollChat();
@@ -493,7 +508,7 @@ public class MainActivity extends Activity {
         chatSearch = new EditText(this);
         chatSearch.setHint("搜聊天记录…");
         chatSearch.setTextSize(12);
-        chatSearch.setHintTextColor(0xFFB8A6C9);
+        chatSearch.setHintTextColor(pal.inkFaint);
         chatSearch.setTextColor(pal.ink);
         chatSearch.setSingleLine(true);
         chatSearch.setBackground(sticker(pal.card, 14, pal.rule));
@@ -552,7 +567,7 @@ public class MainActivity extends Activity {
         inputRow.setPadding(dp(18), dp(6), dp(6), dp(6));
         chatInput = new EditText(this);
         chatInput.setHint("和 Muse 说点什么");
-        chatInput.setHintTextColor(0xFFB8A6C9);
+        chatInput.setHintTextColor(pal.inkFaint);
         chatInput.setTextSize(16);
         chatInput.setTextColor(pal.ink);
         chatInput.setSingleLine(true);
@@ -575,7 +590,7 @@ public class MainActivity extends Activity {
                 if (chatMicCircle != null) {
                     GradientDrawable mb = new GradientDrawable();
                     mb.setShape(GradientDrawable.OVAL);
-                    mb.setColor(has ? pal.accent : 0xFFF1EEF6);
+                    mb.setColor(has ? pal.accent : pal.rule);
                     chatMicCircle.setBackground(mb);
                 }
             }
@@ -586,7 +601,7 @@ public class MainActivity extends Activity {
         chatMicCircle.setContentDescription("语音输入或发送");
         GradientDrawable mb = new GradientDrawable();
         mb.setShape(GradientDrawable.OVAL);
-        mb.setColor(0xFFF1EEF6);
+        mb.setColor(pal.rule);
         chatMicCircle.setBackground(mb);
         chatMicIcon = new IconView(this, IconView.MIC, pal.textStrong);
         FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(dp(22), dp(22));
@@ -611,7 +626,7 @@ public class MainActivity extends Activity {
         glassBall = new FrameLayout(this);
         GradientDrawable ballBg = new GradientDrawable();
         ballBg.setShape(GradientDrawable.OVAL);
-        ballBg.setColor(0xF2FFFFFF);
+        ballBg.setColor(pal.card);
         ballBg.setStroke(dp(2), pal.rule);
         glassBall.setBackground(ballBg);
         glassBall.setElevation(dp(10));
@@ -755,7 +770,7 @@ public class MainActivity extends Activity {
 
         statusCapsule = text("Muse · 在陪你", 13, pal.ink, true);
         statusCapsule.setGravity(Gravity.CENTER);
-        statusCapsule.setBackground(rounded(0xE6FFFFFF, 16));
+        statusCapsule.setBackground(rounded(pal.card, 16));
         statusCapsule.setPadding(dp(16), dp(6), dp(16), dp(7));
         FrameLayout.LayoutParams sclp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
@@ -766,7 +781,7 @@ public class MainActivity extends Activity {
 
         TextView recordBtn = text("记录", 13, pal.ink, true);
         recordBtn.setGravity(Gravity.CENTER);
-        recordBtn.setBackground(rounded(0xE6FFFFFF, 16));
+        recordBtn.setBackground(rounded(pal.card, 16));
         recordBtn.setPadding(dp(14), dp(6), dp(14), dp(7));
         FrameLayout.LayoutParams rblp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
@@ -779,7 +794,7 @@ public class MainActivity extends Activity {
 
         TextView feedBtn = text("🍬 喂她", 13, pal.ink, true);
         feedBtn.setGravity(Gravity.CENTER);
-        feedBtn.setBackground(rounded(0xE6FFFFFF, 16));
+        feedBtn.setBackground(rounded(pal.card, 16));
         feedBtn.setPadding(dp(14), dp(6), dp(14), dp(7));
         FrameLayout.LayoutParams fblp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
@@ -1225,7 +1240,7 @@ public class MainActivity extends Activity {
         root.addView(sub);
         LinearLayout seg = new LinearLayout(this);
         seg.setOrientation(LinearLayout.HORIZONTAL);
-        seg.setBackground(rounded(0xFFF3EFFF, 22));
+        seg.setBackground(rounded(pal.accentSoft, 22));
         seg.setPadding(dp(4), dp(4), dp(4), dp(4));
         LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
@@ -1315,7 +1330,7 @@ public class MainActivity extends Activity {
         memorySearch = new EditText(this);
         memorySearch.setHint("搜一搜她记得的事…");
         memorySearch.setTextSize(13);
-        memorySearch.setHintTextColor(0xFFB8A6C9);
+        memorySearch.setHintTextColor(pal.inkFaint);
         memorySearch.setTextColor(pal.ink);
         memorySearch.setSingleLine(true);
         memorySearch.setBackground(sticker(pal.card, 12, pal.rule));
@@ -1654,7 +1669,7 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(sticker(done ? 0xFFF3EFFF : pal.card, 12,
+            row.setBackground(sticker(done ? pal.accentSoft : pal.card, 12,
                     done ? pal.accentSoft : pal.accentSoft));
             row.setPadding(dp(10), dp(10), dp(6), dp(10));
             row.setMinimumHeight(dp(64));
@@ -1871,7 +1886,7 @@ public class MainActivity extends Activity {
         e.setText(value);
         e.setHint(hint);
         e.setTextSize(14);
-        e.setHintTextColor(0xFFB8A6C9);
+        e.setHintTextColor(pal.inkFaint);
         e.setTextColor(pal.ink);
         e.setSingleLine(true);
         e.setBackground(sticker(pal.card, 12, pal.rule));
@@ -2663,7 +2678,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         refresh.setLayoutParams(rlp);
         row.addView(refresh);
-        Button clear = button("清空记录", 0xFFEDE7FB, pal.inkMuted);
+        Button clear = button("清空记录", pal.accentSoft, pal.inkMuted);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         clp.leftMargin = dp(8);
         clear.setLayoutParams(clp);
@@ -2735,7 +2750,7 @@ public class MainActivity extends Activity {
             View dot = new View(this);
             GradientDrawable dg = new GradientDrawable();
             dg.setShape(GradientDrawable.OVAL);
-            dg.setColor(mine ? 0xFFF2A7C3 : pal.accent);
+            dg.setColor(mine ? pal.accent : pal.accent);
             dot.setBackground(dg);
             LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(9), dp(9));
             dotLp.topMargin = dp(7);
@@ -3044,10 +3059,10 @@ public class MainActivity extends Activity {
         String[] keys = Themes.keys();
         String[] names = Themes.names();
         Button[] chips = new Button[keys.length];
-        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+        for (int rowIdx = 0; rowIdx * 3 < keys.length; rowIdx++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int col = 0; col < 3; col++) {
+            for (int col = 0; col < 3 && rowIdx * 3 + col < keys.length; col++) {
                 final int i = rowIdx * 3 + col;
                 final String key = keys[i];
                 Button chip = button(names[i], pal.accentSoft, pal.inkMuted);
@@ -3164,7 +3179,7 @@ public class MainActivity extends Activity {
         String cur = prefs.chatStyle();
         for (int i = 0; i < chips.length; i++) {
             boolean active = styles[i].equals(cur);
-            chips[i].setBackground(sticker(active ? 0xFFB79CED : pal.accentSoft, 12, pal.rule));
+            chips[i].setBackground(sticker(active ? pal.accent : pal.accentSoft, 12, pal.rule));
             chips[i].setTextColor(active ? Color.WHITE : pal.inkMuted);
         }
     }
