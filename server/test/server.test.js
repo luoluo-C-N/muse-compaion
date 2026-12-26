@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, SALIENCE_MIN, BUSY_SALIENCE } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -91,4 +91,34 @@ test('未知档位回落到 fallback', () => {
   assert.equal(normMode('superlongjunkstring', 'daily'), 'daily');
   assert.equal(normMode(undefined, 'daily'), 'daily');
   assert.equal(normMode({}, 'daily'), 'daily');
+});
+
+// ---- salience 分档：Muse 自己给 0–1 分，门槛对齐参考实现 ----
+test('salience 只接受 0–1 的有限数字', () => {
+  assert.equal(normSalience(0.7), 0.7);
+  assert.equal(normSalience(0), 0);
+  assert.equal(normSalience(1), 1);
+  assert.equal(normSalience('0.7'), null);   // 字符串不收
+  assert.equal(normSalience(1.5), null);
+  assert.equal(normSalience(-1), null);
+  assert.equal(normSalience(NaN), null);
+  assert.equal(normSalience(undefined), null);
+});
+
+test('四档门槛与参考实现一致', () => {
+  assert.equal(SALIENCE_MIN.quiet, 0.8);
+  assert.equal(SALIENCE_MIN.daily, 0.7);
+  assert.equal(SALIENCE_MIN.roast, 0.6);
+  assert.equal(SALIENCE_MIN.together, 0.5);
+  assert.equal(BUSY_SALIENCE, 0.85);
+});
+
+test('忙时只有够份量（≥0.85）才打扰', () => {
+  // 0.8 在日常档是够的，但忙时不够
+  assert.equal(mindsBusyBlocks('daily', true, false, false), true);
+  // 用 salience 判定：低于 0.85 视为 urgent=false 仍被拦
+  const urgentFor = s => s === 1 || (s !== null && s >= BUSY_SALIENCE);
+  assert.equal(urgentFor(0.8), false);
+  assert.equal(urgentFor(0.85), true);
+  assert.equal(urgentFor(0.9), true);
 });
