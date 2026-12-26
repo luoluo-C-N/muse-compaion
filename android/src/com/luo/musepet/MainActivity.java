@@ -1303,6 +1303,7 @@ public class MainActivity extends Activity {
         root.addView(buildStatusCard());
         root.addView(buildPermissionCard());
         root.addView(buildModeCard());
+        root.addView(buildVoiceCard());
         root.addView(buildNoticeCard());
         root.addView(buildBlacklistCard());
         TextView footer = text("Muse 小宠物 v3.0 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
@@ -1459,6 +1460,27 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, muted ? "好，我又能说话啦" : "好，我安静一小时 🌙", Toast.LENGTH_SHORT).show();
                 break;
         }
+    }
+
+    /** 让她出声：系统 TTS 本机合成，不联网。默认关。 */
+    private View buildVoiceCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("让她出声"));
+        TextView hint = text("用手机自带的语音把她的话念出来。本机合成、不联网、不发给任何服务；"
+                + "夜里安静、静音和暂停时会自动闭嘴。", 12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(4), 0, dp(6));
+        card.addView(hint);
+        Switch sw = new Switch(this);
+        sw.setText("朗读她说的话");
+        sw.setTextSize(13);
+        sw.setTextColor(0xFF6B5B95);
+        sw.setChecked(prefs.ttsEnabled());
+        sw.setOnCheckedChangeListener((v, checked) -> {
+            prefs.setTtsEnabled(checked);
+            Toast.makeText(this, checked ? "好，以后我说话会念给你听" : "好，我安静打字", Toast.LENGTH_SHORT).show();
+        });
+        card.addView(sw);
+        return card;
     }
 
     private View buildModeCard() {

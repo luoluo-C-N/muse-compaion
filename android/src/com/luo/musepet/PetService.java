@@ -69,6 +69,9 @@ public class PetService extends AccessibilityService {
     private TextView bubbleTime;
     private WindowManager.LayoutParams petParams;
     private FrameLayout menuView;
+    // 让她出声：系统 TTS 本机合成，不联网、不发第三方
+    private android.speech.tts.TextToSpeech tts;
+    private boolean ttsReady = false;
     private LinearLayout bubbleView;
     private TextView bubbleText;
     private EditText replyEdit;
@@ -162,6 +165,27 @@ public class PetService extends AccessibilityService {
         super.onDestroy();
     }
 
+    /** 让她出声：懒加载系统 TTS（只在开关打开后才会初始化）。 */
+    private void speak(String text) {
+        if (text == null || text.isEmpty()) return;
+        if (!prefs.ttsEnabled()) return;
+        if (prefs.paused()) return;
+        if (System.currentTimeMillis() < prefs.mutedUntil()) return;
+        if (prefs.isNightQuietNow()) return;   // 夜里小声陪，不出声
+        try {
+            if (tts == null) {
+                tts = new android.speech.tts.TextToSpeech(this, status -> {
+                    if (status != android.speech.tts.TextToSpeech.SUCCESS) { ttsReady = false; return; }
+                    try {
+                        tts.setLanguage(java.util.Locale.CHINA);
+                        ttsReady = true;
+                    } catch (Exception ignored) { ttsReady = false; }
+                });
+            }
+            if (ttsReady) tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "muse");
+        } catch (Exception ignored) {}
+    }
+
     /** 幂等启动循环：重连/重复 onServiceConnected 时先清旧回调再排，避免双跑或不跑。 */
     private void ensureLoops() {
         handler.removeCallbacks(captureLoop);
@@ -180,6 +204,7 @@ public class PetService extends AccessibilityService {
         removeView(petView); petView = null; petImage = null;
         removeView(menuView); menuView = null;
         removeView(bubbleView); bubbleView = null; bubbleCards = null; talking = false;
+        if (tts != null) { try { tts.stop(); tts.shutdown(); } catch (Exception ignored) {} tts = null; ttsReady = false; }
         removeView(thinkingView); thinkingView = null;
         // 旧实例迟到的 cleanup 不要把新实例的在线状态误报为离线
         if (wasCurrent && prefs != null) Api.postState(prefs, false);
@@ -1484,6 +1509,7 @@ public class PetService extends AccessibilityService {
                     if (!text.isEmpty() && !prefs.recordOnly()
                             && System.currentTimeMillis() >= prefs.mutedUntil()) {
                         showBubble(text, false, ev.optString("emotion", "talk"));
+                        speak(text);
                     }
                 } else if ("control".equals(type)) {
                     if (ev.has("mode")) prefs.setMode(ev.optString("mode", prefs.mode()));

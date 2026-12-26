@@ -41,6 +41,10 @@ public class Prefs {
     public boolean memoryEnabled() { return sp.getBoolean("memory_enabled", false); }
     public void setMemoryEnabled(boolean v) { sp.edit().putBoolean("memory_enabled", v).apply(); }
 
+    // ---- 让她出声（系统 TTS，本机合成，不联网）----
+    public boolean ttsEnabled() { return sp.getBoolean("tts_enabled", false); }
+    public void setTtsEnabled(boolean v) { sp.edit().putBoolean("tts_enabled", v).apply(); }
+
     public boolean nightQuiet() { return sp.getBoolean("night_quiet", true); }
     public void setNightQuiet(boolean v) { sp.edit().putBoolean("night_quiet", v).apply(); }
 
