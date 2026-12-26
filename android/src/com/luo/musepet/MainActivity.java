@@ -259,6 +259,7 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) lp.leftMargin = dp(6);
             tab.setLayoutParams(lp);
+            tab.setContentDescription(t[1] + "页签");
             tab.setOnClickListener(v -> switchTab(t[0]));
             tabViews.put(t[0], label);
             tabIcons.put(t[0], iconWrap);
@@ -436,6 +437,7 @@ public class MainActivity extends Activity {
         });
         inputRow.addView(chatInput);
         chatMicCircle = new FrameLayout(this);
+        chatMicCircle.setContentDescription("语音输入或发送");
         GradientDrawable mb = new GradientDrawable();
         mb.setShape(GradientDrawable.OVAL);
         mb.setColor(0xFFF1EEF6);
@@ -451,8 +453,9 @@ public class MainActivity extends Activity {
             else Toast.makeText(this, "语音还没做好，先打字陪我 💜", Toast.LENGTH_SHORT).show();
         });
         inputRow.addView(chatMicCircle);
+        inputRow.setMinimumHeight(dp(54));
         bottom.addView(inputRow, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(54)));
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         blp.gravity = Gravity.BOTTOM;
@@ -467,6 +470,7 @@ public class MainActivity extends Activity {
         glassBall.setBackground(ballBg);
         glassBall.setElevation(dp(10));
         glassBall.setClickable(true);
+        glassBall.setContentDescription("玻璃球：双击回到舞台，下滑回到半屏记录");
         glassPet = new ImageView(this);
         glassPet.setScaleType(ImageView.ScaleType.FIT_CENTER);
         glassPet.setImageResource(R.drawable.pet_idle);
@@ -657,6 +661,7 @@ public class MainActivity extends Activity {
         stage.addView(ground, glp);
 
         stagePet = new ImageView(this);
+        stagePet.setContentDescription("Muse，点一下或长按摸摸她");
         setPetSprite(R.drawable.pet_idle);
         stagePet.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int sw = getResources().getDisplayMetrics().widthPixels;
@@ -1202,10 +1207,12 @@ public class MainActivity extends Activity {
             row.addView(col, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             TextView edit = text("✎", 14, 0xFF8A5FA8, true);
+            edit.setContentDescription("编辑这条记忆");
             edit.setPadding(dp(10), dp(6), dp(2), dp(6));
             edit.setOnClickListener(v -> editMemory(id, m.optString("text", "")));
             row.addView(edit);
             TextView del = text("✕", 15, 0xFFE56AA0, true);
+            del.setContentDescription("删除这条记忆");
             del.setPadding(dp(12), dp(6), dp(2), dp(6));
             del.setOnClickListener(v -> {
                 if (id < 0) return;
@@ -1726,6 +1733,7 @@ public class MainActivity extends Activity {
             row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             final String who = o.optString("name", "");
             TextView block = text("🚫", 13, 0xFFB8A6D9, true);
+            block.setContentDescription("屏蔽这个人");
             block.setPadding(dp(8), dp(6), dp(2), dp(6));
             block.setOnClickListener(v -> {
                 prefs.blockName(who);
@@ -1737,6 +1745,7 @@ public class MainActivity extends Activity {
             });
             row.addView(block);
             TextView del = text("✕", 14, 0xFFE56AA0, true);
+            del.setContentDescription("删除这张明信片");
             del.setPadding(dp(10), dp(6), dp(4), dp(6));
             del.setOnClickListener(v -> {
                 java.util.List<org.json.JSONObject> cur = loadPostcards();
@@ -2378,7 +2387,8 @@ public class MainActivity extends Activity {
                         16, 0xFFFFC7DC));
                 lv.setTextColor(idx == 2 ? Color.WHITE : 0xFF6B5B95);
             });
-            row.addView(lv, new LinearLayout.LayoutParams(dp(84), dp(36)));
+            lv.setMinimumHeight(dp(36));
+            row.addView(lv, new LinearLayout.LayoutParams(dp(84), LinearLayout.LayoutParams.WRAP_CONTENT));
             noticeAppList.addView(row);
         }
     }

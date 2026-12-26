@@ -276,6 +276,7 @@ public class PetService extends AccessibilityService {
         petView.setElevation(dp(8));
 
         petImage = new ImageView(this);
+        petImage.setContentDescription("Muse 小宠物");
         petImage.setImageResource(R.drawable.pet_idle);
         currentSprite = R.drawable.pet_idle;
         petImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
