@@ -429,6 +429,32 @@ const server = http.createServer(async (req, res) => {
             ? recentMemories(state.memories, RECALL_MAX) : [],
         });
       }
+      // prompt-context lite：hooks 一次拿全（帧/记忆/信号/状态/最近对话），不用拼多次请求
+      if (p === '/admin/context' && req.method === 'GET') {
+        if (purgeExpiredFrames(now)) save();
+        const dev = state.device || {};
+        const mode = dev.effective_mode || dev.mode || 'daily';
+        return json(res, 200, {
+          at: now,
+          device: state.device,
+          frames: pendingItems(),
+          notes: state.notes,
+          notices,
+          memories: (dev.memory_enabled && dev.recall_enabled !== false)
+            ? recentMemories(state.memories, RECALL_MAX) : [],
+          signals: presenceSignals(now, state, framesLastHour(now)),
+          history: state.history.slice(-10),
+          last_reply_at: state.last_reply_at || 0,
+          last_frame_at: state.last_frame_at || 0,
+          last_user_reply_at: state.last_user_reply_at || 0,
+          unanswered: state.unanswered || 0,
+          capture_multiplier: captureMultiplier(),
+          stats_today: statsToday(now),
+          replies_last_hour: repliesLastHour(now),
+          hourly_cap_effective: resolveHourlyCap(dev, mode),
+          speak_gap_ms: SPEAK_GAP_MS,
+        });
+      }
       if (p === '/admin/approve' && req.method === 'POST') {
         const body = await readJson(req);
         const pr = Object.values(state.pairs).find(x => x.code === String(body.code) && x.expires > now);
