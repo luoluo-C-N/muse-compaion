@@ -1267,6 +1267,9 @@ public class PetService extends AccessibilityService {
             public void onSuccess(ScreenshotResult result) {
                 HardwareBuffer buffer = result.getHardwareBuffer();
                 try {
+                    // 检查与截图之间用户可能已经切走（比如切进了支付页），
+                    // 落地前再确认一次前台包名/锁屏/敏感页，不一致就丢弃这帧。
+                    if (!stillSafeToKeep(pkg)) return;
                     Bitmap hw = Bitmap.wrapHardwareBuffer(buffer, result.getColorSpace());
                     if (hw == null) return;
                     Bitmap bmp = hw.copy(Bitmap.Config.ARGB_8888, false);
@@ -1286,6 +1289,22 @@ public class PetService extends AccessibilityService {
         });
     }
 
+    /** 截图异步落地前的复核：页面还是那个页面、没锁屏、没有敏感内容，才算安全。 */
+    private boolean stillSafeToKeep(String expectedPkg) {
+        try {
+            if (prefs.paused()) return false;
+            KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) return false;
+            String now = foregroundPkg;
+            if (now == null || now.isEmpty() || !now.equals(expectedPkg)) return false;
+            if (prefs.isBlacklisted(now) || isSystemUi(now)) return false;
+            if (hasSensitiveNode()) return false;
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private boolean isSystemUi(String pkg) {
         return pkg.startsWith("com.android.systemui")
                 || pkg.equals("com.android.settings")
@@ -1302,16 +1321,18 @@ public class PetService extends AccessibilityService {
         return false;
     }
 
+    /** 判断当前页面是否包含不该看的内容。一律“失败即跳过”：出错、扫不完、拿不到根节点都当成敏感页。 */
     private boolean hasSensitiveNode() {
         try {
             AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root == null) return false;
-            int[] budget = {400}; // 节点扫描预算，防卡顿
+            if (root == null) return true;      // 拿不到窗口内容就不要猜，直接跳过
+            int[] budget = {400};               // 节点扫描预算，防卡顿
             boolean found = scanSensitive(root, 0, budget);
             root.recycle();
+            if (!found && budget[0] <= 0) return true; // 预算用完=没扫完，保守跳过
             return found;
         } catch (Exception e) {
-            return false;
+            return true;                        // 抛异常说明状态不明，宁可不看
         }
     }
 

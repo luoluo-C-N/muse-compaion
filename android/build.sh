@@ -39,14 +39,17 @@ cp "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
 KEYSTORE="$ROOT/runtime/musepet.keystore"
 mkdir -p "$ROOT/runtime"
+# 仓库是公开的，签名口令不能写死在脚本里。本地已有 keystore 的话，
+# 照旧导出原口令即可：export MUSEPET_STORE_PASS=musepet-local
+: "${MUSEPET_STORE_PASS:?请先设置环境变量 MUSEPET_STORE_PASS（签名库口令，不要提交到仓库）}"
 if [ ! -f "$KEYSTORE" ]; then
   keytool -genkeypair -keystore "$KEYSTORE" -alias musepet \
     -keyalg RSA -keysize 2048 -validity 3650 \
-    -storepass musepet-local -keypass musepet-local \
+    -storepass "$MUSEPET_STORE_PASS" -keypass "$MUSEPET_STORE_PASS" \
     -dname "CN=Muse Pet, O=Luo, C=CN" >/dev/null 2>&1
 fi
 "$BT/apksigner" sign --ks "$KEYSTORE" \
-  --ks-pass pass:musepet-local --key-pass pass:musepet-local \
+  --ks-pass "pass:$MUSEPET_STORE_PASS" --key-pass "pass:$MUSEPET_STORE_PASS" \
   --out "$ROOT/MusePet.apk" "$OUT/aligned.apk"
 "$BT/apksigner" verify --verbose "$ROOT/MusePet.apk" | head -5
 ls -la "$ROOT/MusePet.apk"
