@@ -106,6 +106,7 @@ public class Api {
                 b.put("night_quiet", prefs.nightQuiet());
                 b.put("effective_mode", prefs.effectiveMode());
                 b.put("memory_enabled", prefs.memoryEnabled());
+                b.put("recall_enabled", prefs.recallEnabled());
                 b.put("busy", PetService.isBusy());
                 b.put("hourly_cap", prefs.hourlyCap() >= 0 ? prefs.hourlyCap() : JSONObject.NULL);
                 postJson("/state", b, token);

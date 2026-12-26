@@ -38,6 +38,10 @@ public class Prefs {
     public boolean recordOnly() { return sp.getBoolean("record_only", false); }
     public void setRecordOnly(boolean v) { sp.edit().putBoolean("record_only", v).apply(); }
 
+    /** 自动想起：开着时服务端把最近 5 条记忆随 pending 一起给 Muse。 */
+    public boolean recallEnabled() { return sp.getBoolean("recall_enabled", true); }
+    public void setRecallEnabled(boolean v) { sp.edit().putBoolean("recall_enabled", v).apply(); }
+
     public boolean memoryEnabled() { return sp.getBoolean("memory_enabled", false); }
     public void setMemoryEnabled(boolean v) { sp.edit().putBoolean("memory_enabled", v).apply(); }
 

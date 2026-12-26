@@ -405,7 +405,8 @@ const server = http.createServer(async (req, res) => {
           last_frame_at: state.last_frame_at||0, last_user_reply_at: state.last_user_reply_at||0,
           unanswered: state.unanswered||0, capture_multiplier: captureMultiplier(), stats_today: statsToday(now),
           signals: presenceSignals(now, state, framesLastHour(now)),
-          memories: (state.device && state.device.memory_enabled) ? recentMemories(state.memories, RECALL_MAX) : [],
+          memories: (state.device && state.device.memory_enabled && state.device.recall_enabled !== false)
+            ? recentMemories(state.memories, RECALL_MAX) : [],
         });
       }
       if (p === '/admin/approve' && req.method === 'POST') {
@@ -628,7 +629,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/state' && req.method === 'POST') {
       const body = await readJson(req);
       const busy = !!body.busy;
-      state.device = { watching: !!body.watching, mode: normMode(body.mode, 'daily'), effective_mode: normMode(body.effective_mode, normMode(body.mode, 'daily')), muted_until: Number(body.muted_until) || 0, paused: !!body.paused, record_only: !!body.record_only, night_quiet: body.night_quiet !== false, memory_enabled: !!body.memory_enabled, busy, busy_at: busy ? now : 0,
+      state.device = { watching: !!body.watching, mode: normMode(body.mode, 'daily'), effective_mode: normMode(body.effective_mode, normMode(body.mode, 'daily')), muted_until: Number(body.muted_until) || 0, paused: !!body.paused, record_only: !!body.record_only, night_quiet: body.night_quiet !== false, memory_enabled: !!body.memory_enabled, recall_enabled: body.recall_enabled !== false, busy, busy_at: busy ? now : 0,
         hourly_cap: (typeof body.hourly_cap === 'number' && Number.isFinite(body.hourly_cap) && body.hourly_cap >= 0)
           ? Math.min(60, Math.floor(body.hourly_cap)) : null, at: now };
       save();

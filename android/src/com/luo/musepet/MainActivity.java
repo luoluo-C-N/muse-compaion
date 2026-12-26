@@ -453,7 +453,7 @@ public class MainActivity extends Activity {
         chatMicCircle.setLayoutParams(new LinearLayout.LayoutParams(dp(42), dp(42)));
         chatMicCircle.setOnClickListener(v -> {
             if (chatInput.getText().toString().trim().length() > 0) sendChat();
-            else Toast.makeText(this, "语音还没做好，先打字陪我 💜", Toast.LENGTH_SHORT).show();
+            else startVoiceInput();
         });
         inputRow.addView(chatMicCircle);
         inputRow.setMinimumHeight(dp(54));
@@ -903,6 +903,81 @@ public class MainActivity extends Activity {
         return row;
     }
 
+    // ---------- 语音听写（系统 SpeechRecognizer） ----------
+    private android.speech.SpeechRecognizer speechRecognizer;
+    private boolean speechListening = false;
+
+    private void startVoiceInput() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 1001);
+            return;
+        }
+        if (speechListening && speechRecognizer != null) {
+            try { speechRecognizer.stopListening(); } catch (Exception ignored) {}
+            speechListening = false;
+            return;
+        }
+        if (speechRecognizer == null) {
+            speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+            speechRecognizer.setRecognitionListener(new android.speech.RecognitionListener() {
+                @Override public void onReadyForSpeech(android.os.Bundle b) {}
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float v) {}
+                @Override public void onBufferReceived(byte[] b) {}
+                @Override public void onEndOfSpeech() { speechListening = false; }
+                @Override public void onError(int error) {
+                    speechListening = false;
+                    Toast.makeText(MainActivity.this, "没听清，再说一次吧", Toast.LENGTH_SHORT).show();
+                }
+                @Override public void onResults(android.os.Bundle results) {
+                    speechListening = false;
+                    ArrayList<String> list = results.getStringArrayList(
+                            android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (list != null && !list.isEmpty() && chatInput != null) {
+                        chatInput.setText(list.get(0));
+                        chatInput.setSelection(chatInput.getText().length());
+                    }
+                }
+                @Override public void onPartialResults(android.os.Bundle b) {}
+                @Override public void onEvent(int i, android.os.Bundle b) {}
+            });
+        }
+        try {
+            android.content.Intent intent = new android.content.Intent(
+                    android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            speechRecognizer.startListening(intent);
+            speechListening = true;
+            Toast.makeText(this, "听你说…再点一下可以停", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            speechListening = false;
+            Toast.makeText(this, "这台手机没有可用的语音识别", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 1001 && grantResults.length > 0
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            startVoiceInput();
+        } else if (requestCode == 1001) {
+            Toast.makeText(this, "没有麦克风权限，听写用不了；打字也一样能聊", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (speechRecognizer != null) {
+            try { speechRecognizer.destroy(); } catch (Exception ignored) {}
+            speechRecognizer = null;
+        }
+    }
+
     private void sendChat() {
         if (chatInput == null) return;
         String t = chatInput.getText().toString().trim();
@@ -1065,6 +1140,17 @@ public class MainActivity extends Activity {
             Toast.makeText(this, checked ? "好，陪你的事我会记住" : "好，只留聊天文字，不记长期记忆", Toast.LENGTH_SHORT).show();
         });
         card.addView(memorySwitch);
+        Switch recallSwitch = museSwitch();
+        recallSwitch.setText("自动想起 · 把最近 5 条记忆带进上下文，让她接得上旧梗");
+        recallSwitch.setTextSize(13);
+        recallSwitch.setTextColor(0xFF6B5B95);
+        recallSwitch.setChecked(prefs.recallEnabled());
+        recallSwitch.setOnCheckedChangeListener((v, checked) -> {
+            prefs.setRecallEnabled(checked);
+            Api.postState(prefs, PetService.isRunning());
+            Toast.makeText(this, checked ? "好，她聊天时会想起最近的事" : "好，她不会主动带出记忆", Toast.LENGTH_SHORT).show();
+        });
+        card.addView(recallSwitch);
         return card;
     }
 
