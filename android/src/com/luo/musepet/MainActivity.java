@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private TextView stageLine;
     private TextView statusCapsule;
     private LinearLayout rootView;
+    private CompanionState mood;
     private TextView themeValue, voiceValue, capValue, modelValue, noticeValue, blacklistValue;
     private LinearLayout tabBar;
     private View tabMark;
@@ -211,6 +212,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
+        mood = CompanionState.parse(prefs.companionState(), System.currentTimeMillis());
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -732,6 +734,7 @@ public class MainActivity extends Activity {
         feedBtn.setOnClickListener(v -> {
             stageReact(R.drawable.pet_happy, "啊呜，小点心收下啦，邪王真眼补充能量！");
             bumpIntimacy();
+            touchCompanion("snack");
         });
         stage.addView(feedBtn);
 
@@ -1078,6 +1081,7 @@ public class MainActivity extends Activity {
         }
         chatInput.setText("");
         bumpIntimacy();
+        touchCompanion("visit");
         String confirm = handleCommandLocal(t);
         Msg extra = new Msg("user", t, System.currentTimeMillis());
         extra.pending = true;
@@ -2484,6 +2488,7 @@ public class MainActivity extends Activity {
 
     private void stagePat() {
         bumpIntimacy();
+        touchCompanion("pet");
         String[] pick = PAT_LINES[(int) (Math.random() * PAT_LINES.length)];
         if (stagePet != null) {
             setPetSprite("happy".equals(pick[0]) ? R.drawable.pet_happy : R.drawable.pet_surprise);
@@ -3032,16 +3037,41 @@ public class MainActivity extends Activity {
     }
 
     /** 亲密度：累计互动次数换算等级，只存本机。 */
+    /** 用陪伴状态决定胶囊里那句状态（参考实现的 thought）。 */
+    private String moodStatus() {
+        if (mood == null) return "在陪你";
+        String t = mood.thought(System.currentTimeMillis());
+        if ("enjoy-snack".equals(t)) return "在吃点心";
+        if ("enjoy-play".equals(t)) return "在玩";
+        if ("rest".equals(t)) return "在休息";
+        if ("take-it-easy".equals(t)) return "有点累了";
+        return "在陪你";
+    }
+
     private void refreshIntimacy() {
         if (intimacyLine == null) return;
         int n = prefs.intimacy();
         int level = Math.min(99, 1 + n / 10);
-        intimacyLine.setText("亲密度 Lv." + level + " · 已互动 " + n + " 次");
+        String extra = "";
+        if (mood != null) {
+            mood.advance(System.currentTimeMillis());
+            extra = " · 心情 " + Math.round(mood.valence * 100) + " · 精力 " + Math.round(mood.energy * 100);
+        }
+        intimacyLine.setText("亲密度 Lv." + level + " · 已互动 " + n + " 次" + extra);
     }
 
     private void bumpIntimacy() {
         prefs.addIntimacy(1);
         refreshIntimacy();
+    }
+
+    /** 陪伴状态事件：visit / pet / snack / play / rest（30 秒冷却，冷却中不改）。 */
+    private void touchCompanion(String type) {
+        if (mood == null) return;
+        if (mood.applyEvent(type, System.currentTimeMillis())) {
+            prefs.setCompanionState(mood.serialize());
+            refreshIntimacy();
+        }
     }
 
     // ---------- 录屏备用采集 ----------
@@ -3215,6 +3245,7 @@ public class MainActivity extends Activity {
                 lastShakeAt = now;
                 stageReact(R.drawable.pet_surprise, "晕啦晕啦～别摇我");
                 bumpIntimacy();
+                touchCompanion("play");
             }
         }
         @Override
@@ -3391,7 +3422,7 @@ public class MainActivity extends Activity {
                     : muted ? "安静中"
                     : night ? "小声陪你"
                     : prefs.recordOnly() ? "只记不说"
-                    : "在陪你";
+                    : moodStatus();
             // 参考实现：名字深色、状态灰色（用 Span 分别上色）
             android.text.SpannableString ss = new android.text.SpannableString("Muse · " + status);
             ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF4A3A75), 0, 4, 0);
