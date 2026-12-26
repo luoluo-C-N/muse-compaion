@@ -17,6 +17,22 @@ public final class Live2dView {
 
     private Live2dView() {}
 
+    /**
+     * 模型包根目录：优先外部私有目录（adb push 可直接写入，不需要 debug 包），
+     * 没有时退回内部私有目录。
+     */
+    public static File packsRoot(Context ctx) {
+        File ext = ctx.getExternalFilesDir(null);
+        if (ext != null) {
+            File p = new File(ext, "live2d/packs");
+            if (p.isDirectory()) return p;
+        }
+        File in = new File(ctx.getFilesDir(), "live2d/packs");
+        if (in.isDirectory()) return in;
+        if (ext != null) return new File(ext, "live2d/packs");
+        return in;
+    }
+
     /** @return 可用则返回 WebView；包不完整或 WebView 内核缺失返回 null */
     public static WebView create(Context ctx, File packDir) {
         if (!Live2DPack.usable(packDir)) return null;
