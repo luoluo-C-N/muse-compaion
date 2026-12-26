@@ -48,7 +48,10 @@ public class MainActivity extends Activity {
     private TextView statusCapsule;
     private LinearLayout rootView;
     private CompanionState mood;
+<<<<<<< HEAD
     private Themes.Palette pal = Themes.PINK;
+=======
+>>>>>>> 6befe9d (借 dsh-Go 的陪伴状态机：心情/精力/亲密度（规则式，不靠模型）)
     private TextView themeValue, voiceValue, capValue, modelValue, noticeValue, blacklistValue;
     private LinearLayout tabBar;
     private View tabMark;
@@ -221,7 +224,11 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
+<<<<<<< HEAD
         pal = Themes.byKey(prefs.themeKey());
+=======
+        mood = CompanionState.parse(prefs.companionState(), System.currentTimeMillis());
+>>>>>>> 6befe9d (借 dsh-Go 的陪伴状态机：心情/精力/亲密度（规则式，不靠模型）)
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

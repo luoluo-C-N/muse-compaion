@@ -183,6 +183,19 @@ live2d/pack/character/<model 文件与纹理>
 - 需要 `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PROJECTION` / `POST_NOTIFICATIONS` 权限。
 - 默认关；主路线正常时没必要开。
 
+## 陪伴状态（心情 / 精力 / 亲密度）
+
+借自 dsh-Go 的 `state.js`，数值一样，规则式、不靠模型：
+
+- **心情** valence 0–1（初始 0.25）、**精力** energy 0–1（初始 0.75）、**亲密度** closeness 0–1。
+- 自然回落：心情半衰期 40 分钟回 0.25，精力 2 小时回 0.75。
+- 事件：喂她（snack）+0.05 心情 / +0.03 精力 / 45 秒；摸头（pet）+0.06；聊一句（visit）+0.04；摇一摇（play）+0.08 心情 / −0.04 精力 / 90 秒。
+- 每个事件类型 **30 秒冷却**；亲密度每 6 小时最多 +0.01。
+- 状态决定舞台胶囊里的那句：在吃点心 / 在玩 / 在休息 / 有点累了（精力 < 0.4）/ 在陪你。
+- 「她」页头部显示「心情 NN · 精力 NN」，存在本机（`companion_state`）。
+
+纯逻辑在 `CompanionState.java`，可单测。
+
 ## 安全与运维要点
 
 - **管理接口双重把关**：`/admin/*` 要求本机直连，且请求里不能出现任何转发头（`cf-connecting-ip` / `x-forwarded-for` / `x-real-ip` / `forwarded` / `via` 等）。换反向代理时也不会漏判成管理员。
