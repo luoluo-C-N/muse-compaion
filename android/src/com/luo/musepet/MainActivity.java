@@ -1324,7 +1324,7 @@ public class MainActivity extends Activity {
     }
 
     /** 改一条记忆的正文（服务端 /memory/update），空内容不让存。 */
-    private void editMemory(long id, String oldText) {
+    private void editMemory(long id, String oldText, int rev) {
         if (id < 0) return;
         final EditText input = new EditText(this);
         input.setText(oldText);
@@ -1344,8 +1344,16 @@ public class MainActivity extends Activity {
                             JSONObject b = new JSONObject();
                             b.put("id", id);
                             b.put("text", text);
-                            Api.postJson("/memory/update", b, prefs.token());
-                            handler.post(this::refreshMemories);
+                            b.put("rev", rev);
+                            JSONObject res = Api.postJson("/memory/update", b, prefs.token());
+                            if ("conflict".equals(res.optString("error"))) {
+                                handler.post(() -> {
+                                    Toast.makeText(this, "这条被别人改过了，刷新一下再试", Toast.LENGTH_SHORT).show();
+                                    refreshMemories();
+                                });
+                            } else {
+                                handler.post(this::refreshMemories);
+                            }
                         } catch (Exception ignored) {}
                     }).start();
                 })
@@ -1401,7 +1409,7 @@ public class MainActivity extends Activity {
             more.setPadding(dp(12), dp(2), dp(2), dp(6));
             more.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                     .setItems(new String[]{"编辑", "删除"}, (d, which) -> {
-                        if (which == 0) editMemory(id, m.optString("text", ""));
+                        if (which == 0) editMemory(id, m.optString("text", ""), m.optInt("rev", 0));
                         else deleteMemory(id);
                     }).show());
             row.addView(more);

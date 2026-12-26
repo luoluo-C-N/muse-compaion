@@ -255,8 +255,22 @@ function updateMemory(list, id, text){
   for (const m of list) if (m.id === id) { m.text = t; return true; }
   return false;
 }
+// 带版本号的更新（CAS）：rev 对不上就冲突，不覆盖别人的改动。
+function updateMemoryCas(list, id, text, rev){
+  if (!Array.isArray(list) || typeof id !== 'number') return { ok: false, error: 'bad_id' };
+  const t = normalizeMemoryText(text);
+  if (!t) return { ok: false, error: 'empty' };
+  const m = list.find(x => x.id === id);
+  if (!m) return { ok: false, error: 'not_found' };
+  if (typeof rev === 'number' && Number.isFinite(rev) && (m.rev || 0) !== rev) {
+    return { ok: false, error: 'conflict', current_rev: m.rev || 0 };
+  }
+  m.text = t;
+  m.rev = (m.rev || 0) + 1;
+  return { ok: true, rev: m.rev };
+}
 function pushMemory(list, id, text, at){
-  const item = { id, text, at };
+  const item = { id, text, at, rev: 1 };
   list.push(item);
   while (list.length > MEMORY_MAX_ITEMS) list.shift();
   return item;
@@ -510,10 +524,13 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/admin/memory/update' && req.method === 'POST') {
         const body = await readJson(req);
-        const ok = updateMemory(state.memories, body.id, body.text);
-        if (!ok) return json(res, 400, { error: 'bad_update', hint: 'id 不存在，或者正文为空' });
+        const r = updateMemoryCas(state.memories, body.id, body.text, body.rev);
+        if (!r.ok) {
+          if (r.error === 'conflict') return json(res, 409, { error: 'conflict', current_rev: r.current_rev });
+          return json(res, 400, { error: 'bad_update', hint: 'id 不存在，或者正文为空' });
+        }
         save();
-        return json(res, 200, { ok: true });
+        return json(res, 200, { ok: true, rev: r.rev });
       }
       if (p === '/admin/memory/delete' && req.method === 'POST') {
         const body = await readJson(req);
@@ -624,10 +641,13 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/memory/update' && req.method === 'POST') {
       const body = await readJson(req);
-      const ok = updateMemory(state.memories, body.id, body.text);
-      if (!ok) return json(res, 400, { error: 'bad_update', hint: 'id 不存在，或者正文为空' });
+      const r = updateMemoryCas(state.memories, body.id, body.text, body.rev);
+      if (!r.ok) {
+        if (r.error === 'conflict') return json(res, 409, { error: 'conflict', current_rev: r.current_rev });
+        return json(res, 400, { error: 'bad_update', hint: 'id 不存在，或者正文为空' });
+      }
       save();
-      return json(res, 200, { ok: true });
+      return json(res, 200, { ok: true, rev: r.rev });
     }
     if (p === '/memory/delete' && req.method === 'POST') {
       const body = await readJson(req);
@@ -671,4 +691,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, recentMemories, searchMemories, rankMemories, presenceSignals, localHour, isNightHour, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, SPEAK_GAP_MS, HOURLY_CAP, resolveHourlyCap, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, updateMemoryCas, recentMemories, searchMemories, rankMemories, presenceSignals, localHour, isNightHour, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, SPEAK_GAP_MS, HOURLY_CAP, resolveHourlyCap, MINDS_BUSY_MODES, BUSY_FRESH_MS };
