@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
     private TextView stageLine;
     private TextView statusCapsule;
     private LinearLayout rootView;
+    private LinearLayout tabBar;
+    private View tabMark;
     private View stageRoot;
     private android.widget.ImageView stageBgImage;
     private View stageBgDim;
@@ -195,6 +197,13 @@ public class MainActivity extends Activity {
         return text(s, 15, 0xFF9A86C8, true);
     }
 
+    /** 卡外分组小标题（参考实现：15sp 灰色，放在卡片上方）。 */
+    private TextView groupLabel(String s) {
+        TextView t = text(s, 15, 0xFF9A86C8, true);
+        t.setPadding(dp(4), dp(18), 0, 0);
+        return t;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -262,10 +271,28 @@ public class MainActivity extends Activity {
     // ---------- 页签 ----------
 
     private View buildTabBar() {
+        FrameLayout wrap = new FrameLayout(this);
+        // 顶边一条极淡分隔线（和参考实现一样，页签栏与页面同底）
+        View divider = new View(this);
+        divider.setBackgroundColor(0xFFF1EAFB);
+        FrameLayout.LayoutParams dvLp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(1));
+        dvLp.gravity = Gravity.TOP;
+        wrap.addView(divider, dvLp);
+
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(0xFFFFFBFD);
         bar.setPadding(dp(10), dp(6), dp(10), dp(8));
+        tabBar = bar;
+        // 选中态：图标后面那颗滑动的横向胶囊（54×28dp），切换时滑过去
+        tabMark = new View(this);
+        GradientDrawable markBg = new GradientDrawable();
+        markBg.setCornerRadius(dp(14));
+        markBg.setColor(0xFFFFE3EF);
+        tabMark.setBackground(markBg);
+        FrameLayout.LayoutParams mkLp = new FrameLayout.LayoutParams(dp(54), dp(28));
+        wrap.addView(tabMark, mkLp);
         String[][] tabs = {{"home", "小屋"}, {"memory", "记忆"},
                 {"tasks", "交代"}, {"porch", "门廊"}, {"her", "她"}};
         int[] tabKinds = {IconView.HOME, IconView.BOOK, IconView.BELL, IconView.HEART, IconView.PERSON};
@@ -291,13 +318,37 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) lp.leftMargin = dp(6);
             tab.setLayoutParams(lp);
+            tab.setTag(t[0]);
             tab.setContentDescription(t[1] + "页签");
             tab.setOnClickListener(v -> switchTab(t[0]));
             tabViews.put(t[0], label);
             tabIcons.put(t[0], iconWrap);
             bar.addView(tab);
         }
-        return bar;
+        wrap.addView(bar, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        wrap.post(() -> moveTabMark(currentTab, false));
+        return wrap;
+    }
+
+    /** 把选中态的滑动胶囊挪到某个页签的图标后面。 */
+    private void moveTabMark(String name, boolean animate) {
+        if (tabMark == null || tabBar == null) return;
+        View target = null;
+        for (int i = 0; i < tabBar.getChildCount(); i++) {
+            View child = tabBar.getChildAt(i);
+            if (child.getTag() != null && name.equals(child.getTag())) { target = child; break; }
+        }
+        if (target == null || target.getWidth() == 0) return;
+        float tx = target.getLeft() + (target.getWidth() - dp(54)) / 2f;
+        float ty = target.getTop() + dp(2);
+        tabMark.animate().cancel();
+        if (animate) {
+            tabMark.animate().translationX(tx).translationY(ty).setDuration(220).start();
+        } else {
+            tabMark.setTranslationX(tx);
+            tabMark.setTranslationY(ty);
+        }
     }
 
     private void switchTab(String name) {
@@ -310,10 +361,7 @@ public class MainActivity extends Activity {
                 e.getValue().animate().alpha(1f).setDuration(150).start();
             }
         }
-        for (java.util.Map.Entry<String, View> e : tabIcons.entrySet()) {
-            boolean active = e.getKey().equals(name);
-            e.getValue().setBackground(active ? rounded(0xFFFFE3EF, 16) : null); // 图标后胶囊高亮
-        }
+        moveTabMark(name, true);
         for (java.util.Map.Entry<String, TextView> e : tabViews.entrySet()) {
             e.getValue().setTextColor(e.getKey().equals(name) ? 0xFF5B4A8A : 0xFFB8A6D9);
         }
@@ -1320,7 +1368,7 @@ public class MainActivity extends Activity {
             row.setPadding(0, dp(8), 0, 0);
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
-            TextView body = text(m.optString("text", ""), 14, 0xFF333340, false);
+            TextView body = text(m.optString("text", ""), 16, 0xFF333340, false);
             col.addView(body);
             long at = m.optLong("at", 0);
             if (at > 0) {
@@ -1986,17 +2034,20 @@ public class MainActivity extends Activity {
         herCol.addView(intimacyLine);
         herHead.addView(herCol);
         root.addView(herHead);
+        root.addView(groupLabel("连接与权限"));
         root.addView(buildStatusCard());
         root.addView(buildPermissionCard());
+        root.addView(groupLabel("陪伴"));
         root.addView(buildModeCard());
+        root.addView(buildHourlyCapCard());
+        root.addView(groupLabel("她"));
         root.addView(buildModelCard());
         root.addView(buildVoiceCard());
-        root.addView(buildNoticeCard());
         root.addView(buildThemeCard());
+        root.addView(buildNoticeCard());
         root.addView(buildAssistantCard());
         root.addView(buildProjectionCard());
         root.addView(buildBlacklistCard());
-        root.addView(buildHourlyCapCard());
         TextView footer = text("Muse 小宠物 v3.4 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
