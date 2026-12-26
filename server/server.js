@@ -427,6 +427,7 @@ const server = http.createServer(async (req, res) => {
           signals: presenceSignals(now, state, framesLastHour(now)),
           memories: (state.device && state.device.memory_enabled && state.device.recall_enabled !== false)
             ? recentMemories(state.memories, RECALL_MAX) : [],
+          mood: (state.device && state.device.mood) || null,
         });
       }
       if (p === '/admin/approve' && req.method === 'POST') {
@@ -656,7 +657,18 @@ const server = http.createServer(async (req, res) => {
       const busy = !!body.busy;
       state.device = { watching: !!body.watching, mode: normMode(body.mode, 'daily'), effective_mode: normMode(body.effective_mode, normMode(body.mode, 'daily')), muted_until: Number(body.muted_until) || 0, paused: !!body.paused, record_only: !!body.record_only, night_quiet: body.night_quiet !== false, memory_enabled: !!body.memory_enabled, recall_enabled: body.recall_enabled !== false, busy, busy_at: busy ? now : 0,
         hourly_cap: (typeof body.hourly_cap === 'number' && Number.isFinite(body.hourly_cap) && body.hourly_cap >= 0)
-          ? Math.min(60, Math.floor(body.hourly_cap)) : null, at: now };
+          ? Math.min(60, Math.floor(body.hourly_cap)) : null,
+        mood: (typeof body.mood_valence === 'number' || typeof body.mood_energy === 'number')
+          ? {
+              valence: Math.max(0, Math.min(1, Number(body.mood_valence) || 0)),
+              energy: Math.max(0, Math.min(1, Number(body.mood_energy) || 0)),
+              closeness: Math.max(0, Math.min(1, Number(body.mood_closeness) || 0)),
+              thought: String(body.mood_thought || '').slice(0, 32),
+              activity: String(body.mood_activity || '').slice(0, 16),
+              at: now,
+            }
+          : null,
+        at: now };
       save();
       return json(res, 200, { ok: true });
     }

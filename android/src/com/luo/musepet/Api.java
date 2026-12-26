@@ -108,6 +108,26 @@ public class Api {
                 b.put("memory_enabled", prefs.memoryEnabled());
                 b.put("recall_enabled", prefs.recallEnabled());
                 b.put("busy", PetService.isBusy());
+                try {
+                    long now = System.currentTimeMillis();
+                    CompanionState cs = CompanionState.parse(prefs.companionState(), now);
+                    cs.advance(now);
+                    b.put("mood_valence", cs.valence);
+                    b.put("mood_energy", cs.energy);
+                    b.put("mood_closeness", cs.closeness);
+                    b.put("mood_thought", cs.thought(now));
+                    b.put("mood_activity", cs.activity);
+                } catch (Exception ignored) {}
+                try {
+                    long now = System.currentTimeMillis();
+                    CompanionState cs = CompanionState.parse(prefs.companionState(), now);
+                    cs.advance(now);
+                    b.put("mood_valence", cs.valence);
+                    b.put("mood_energy", cs.energy);
+                    b.put("mood_closeness", cs.closeness);
+                    b.put("mood_thought", cs.thought(now));
+                    b.put("mood_activity", cs.activity);
+                } catch (Exception ignored) {}
                 b.put("hourly_cap", prefs.hourlyCap() >= 0 ? prefs.hourlyCap() : JSONObject.NULL);
                 postJson("/state", b, token);
             } catch (Exception ignored) {

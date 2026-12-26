@@ -2225,6 +2225,7 @@ public class MainActivity extends Activity {
             case "mute":
                 boolean muted = System.currentTimeMillis() < prefs.mutedUntil();
                 prefs.setMutedUntil(muted ? 0 : System.currentTimeMillis() + 3600_000);
+                if (!muted) touchCompanion("rest");   // 安静一会儿 = 她去歇会儿
                 Api.postState(prefs, PetService.isRunning());
                 refreshStatus();
                 Toast.makeText(this, muted ? "好，我又能说话啦" : "好，我安静一小时 🌙", Toast.LENGTH_SHORT).show();

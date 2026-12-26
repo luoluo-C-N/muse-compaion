@@ -196,6 +196,8 @@ live2d/pack/character/<model 文件与纹理>
 
 纯逻辑在 `CompanionState.java`，可单测。
 
+**报给 Muse**：手机每次 `/state` 上报时把 `mood_valence / mood_energy / mood_closeness / mood_thought / mood_activity` 一起发；服务端存进 `device.mood`，并在 `/admin/pending` 里以 `mood` 字段返回。这样 Muse 知道她现在是「在吃点心 / 有点累了」还是「在陪你」，可以调语气（累的时候别太闹）。
+
 ## 安全与运维要点
 
 - **管理接口双重把关**：`/admin/*` 要求本机直连，且请求里不能出现任何转发头（`cf-connecting-ip` / `x-forwarded-for` / `x-real-ip` / `forwarded` / `via` 等）。换反向代理时也不会漏判成管理员。
