@@ -19,7 +19,7 @@ echo "== aapt2 compile/link =="
   --manifest AndroidManifest.xml \
   --java "$OUT/gen" \
   --min-sdk-version 30 --target-sdk-version 34 \
-  --version-code 25 --version-name 3.4 \
+  --version-code 26 --version-name 3.5 \
   "$OUT/res.zip"
 
 echo "== javac =="
