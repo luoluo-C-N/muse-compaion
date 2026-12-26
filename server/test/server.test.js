@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, recentMemories, presenceSignals, localHour, isNightHour, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, resolveHourlyCap } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -207,4 +207,103 @@ test('未知/非字符串回落 talk', () => {
   assert.equal(normEmotion(123), 'talk');
   // think 不在 10 种词表里（它是姿势不是情绪），应回落 talk
   assert.equal(normEmotion('think'), 'talk');
+});
+
+// ---- 存在感信号：给 Muse 判断「该不该主动开口」，不替她决定 ----
+test('本地小时按东八区算', () => {
+  // UTC 16:30 => 北京 00:30
+  assert.equal(localHour(Date.UTC(2026, 0, 1, 16, 30)), 0);
+  // UTC 15:30 => 北京 23:30
+  assert.equal(localHour(Date.UTC(2026, 0, 1, 15, 30)), 23);
+  // UTC 04:00 => 北京 12:00
+  assert.equal(localHour(Date.UTC(2026, 0, 1, 4, 0)), 12);
+});
+
+test('深夜窗口是 23:00–07:00', () => {
+  assert.equal(isNightHour(23), true);
+  assert.equal(isNightHour(0), true);
+  assert.equal(isNightHour(6), true);
+  assert.equal(isNightHour(7), false);
+  assert.equal(isNightHour(22), false);
+  assert.equal(isNightHour(12), false);
+});
+
+test('多久没说话按分钟算，从没说过就是 null', () => {
+  const now = 1_000_000_000;
+  const s = { last_user_reply_at: now - 12 * 60000, last_reply_at: now - 3 * 60000, unanswered: 2 };
+  const sig = presenceSignals(now, s, 7);
+  assert.equal(sig.idle_minutes, 12);
+  assert.equal(sig.quiet_minutes, 3);
+  assert.equal(sig.frames_last_hour, 7);
+  assert.equal(sig.unanswered, 2);
+
+  const empty = presenceSignals(now, {}, 0);
+  assert.equal(empty.idle_minutes, null);
+  assert.equal(empty.quiet_minutes, null);
+  assert.equal(empty.frames_last_hour, 0);
+});
+
+test('信号里带上是深夜还是白天', () => {
+  const night = presenceSignals(Date.UTC(2026, 0, 1, 15, 30), {}, 0);   // 北京 23:30
+  assert.equal(night.night, true);
+  assert.equal(night.local_hour, 23);
+  const noon = presenceSignals(Date.UTC(2026, 0, 1, 4, 0), {}, 0);     // 北京 12:00
+  assert.equal(noon.night, false);
+  assert.equal(noon.local_hour, 12);});
+
+// ---- 自动想起（lite）----
+test('自动想起只取最近几条，且新的在前', () => {
+  const list = [];
+  for (let i = 1; i <= 10; i++) pushMemory(list, i, '第' + i + '条', i * 1000);
+  const got = recentMemories(list, 3);
+  assert.equal(got.length, 3);
+  assert.equal(got[0].id, 10);
+  assert.equal(got[2].id, 8);
+  assert.equal(got[0].text, '第10条');
+});
+
+test('自动想起默认取 5 条，空列表返回空数组', () => {
+  const list = [];
+  for (let i = 1; i <= 8; i++) pushMemory(list, i, 'x' + i, i);
+  assert.equal(recentMemories(list).length, RECALL_MAX);
+  assert.equal(RECALL_MAX, 5);
+  assert.deepEqual(recentMemories([]), []);
+  assert.deepEqual(recentMemories(null), []);
+});
+
+// ---- 每小时发言上限可配（#16）----
+test('不设就跟随档位默认', () => {
+  assert.equal(resolveHourlyCap({}, 'quiet'), 10);
+  assert.equal(resolveHourlyCap({}, 'daily'), 20);
+  assert.equal(resolveHourlyCap(null, 'roast'), 30);
+  assert.equal(resolveHourlyCap({ hourly_cap: null }, 'together'), 40);
+});
+test('0 表示不限，最高 60', () => {
+  assert.equal(resolveHourlyCap({ hourly_cap: 0 }, 'daily'), 0);
+  assert.equal(resolveHourlyCap({ hourly_cap: 30 }, 'daily'), 30);
+  assert.equal(resolveHourlyCap({ hourly_cap: 100 }, 'daily'), 60);
+});
+test('负数/非数字/NaN 一律回落到档位默认', () => {
+  assert.equal(resolveHourlyCap({ hourly_cap: -1 }, 'daily'), 20);
+  assert.equal(resolveHourlyCap({ hourly_cap: '30' }, 'daily'), 20);
+  assert.equal(resolveHourlyCap({ hourly_cap: NaN }, 'daily'), 20);
+  assert.equal(resolveHourlyCap({ hourly_cap: Infinity }, 'daily'), 20);
+});
+
+// ---- 改一条记忆（#17）----
+test('改正文：按同样规则归一，空的不收', () => {
+  const list = [];
+  pushMemory(list, 1, '原来的内容', 100);
+  assert.equal(updateMemory(list, 1, '  新  内容 '), true);
+  assert.equal(list[0].text, '新 内容');
+  assert.equal(updateMemory(list, 1, '   '), false);
+  assert.equal(list[0].text, '新 内容');
+});
+test('改正文：id 不存在或类型不对返回 false', () => {
+  const list = [];
+  pushMemory(list, 1, 'x', 100);
+  assert.equal(updateMemory(list, 2, 'y'), false);
+  assert.equal(updateMemory(list, '1', 'y'), false);
+  assert.equal(updateMemory(null, 1, 'y'), false);
+  assert.equal(updateMemory(list, 1, null), false);
 });

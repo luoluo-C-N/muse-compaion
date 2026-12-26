@@ -45,6 +45,18 @@ public class Prefs {
     public boolean ttsEnabled() { return sp.getBoolean("tts_enabled", false); }
     public void setTtsEnabled(boolean v) { sp.edit().putBoolean("tts_enabled", v).apply(); }
 
+    /** 每小时最多说几句：-1 跟随档位默认，0 不限，1–60 自定义。 */
+    public int hourlyCap() { return sp.getInt("hourly_cap", -1); }
+    public void setHourlyCap(int v) { sp.edit().putInt("hourly_cap", v).apply(); }
+
+    /** 小屋外观：pink（默认）/ mint / lilac。 */
+    public String themeKey() { return sp.getString("theme_key", "pink"); }
+    public void setThemeKey(String v) { sp.edit().putString("theme_key", v).apply(); }
+
+    /** 你们的关系：累计互动次数（喂她、摸头、聊几句、摇一摇）。只存本机。 */
+    public int intimacy() { return sp.getInt("intimacy", 0); }
+    public void addIntimacy(int n) { sp.edit().putInt("intimacy", Math.max(0, Math.min(9999, intimacy() + n))).apply(); }
+
     public boolean nightQuiet() { return sp.getBoolean("night_quiet", true); }
     public void setNightQuiet(boolean v) { sp.edit().putBoolean("night_quiet", v).apply(); }
 
