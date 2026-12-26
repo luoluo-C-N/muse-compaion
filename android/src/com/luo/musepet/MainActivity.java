@@ -2418,29 +2418,21 @@ public class MainActivity extends Activity {
             }));
         }
         Switch nightSwitch = museSwitch();
-        nightSwitch.setText("夜间安静 · 23:00–07:00 她小声陪你");
-        nightSwitch.setTextSize(13);
-        nightSwitch.setTextColor(0xFF6B5B95);
         nightSwitch.setChecked(prefs.nightQuiet());
-        nightSwitch.setPadding(0, dp(12), 0, 0);
         nightSwitch.setOnCheckedChangeListener((v, checked) -> {
             prefs.setNightQuiet(checked);
             Api.postState(prefs, PetService.isRunning());
             refreshStatus();
         });
-        card.addView(nightSwitch);
+        card.addView(settingRow("夜间安静", "23:00–07:00 她小声陪你", nightSwitch, null));
         Switch recordSwitch = museSwitch();
-        recordSwitch.setText("只记不说 · 安静陪着，不冒泡");
-        recordSwitch.setTextSize(13);
-        recordSwitch.setTextColor(0xFF6B5B95);
         recordSwitch.setChecked(prefs.recordOnly());
-        recordSwitch.setPadding(0, dp(6), 0, 0);
         recordSwitch.setOnCheckedChangeListener((v, checked) -> {
             prefs.setRecordOnly(checked);
             Api.postState(prefs, PetService.isRunning());
             refreshStatus();
         });
-        card.addView(recordSwitch);
+        card.addView(settingRow("只记不说", "安静陪着，不冒泡", recordSwitch, null));
         TextView cmdHint = text("小贴士：在聊天里回我「别看了」「安静一会儿」「继续看」「话多一点」，我会立刻照做。聊天记录也在 Muse 的「邪王真眼陪看记录」空间里。密码、银行、支付页面我会自动跳过不看。", 12, 0xFF9A86C8, false);
         cmdHint.setPadding(0, dp(10), 0, 0);
         card.addView(cmdHint);
