@@ -98,6 +98,7 @@ public class Api {
                 b.put("night_quiet", prefs.nightQuiet());
                 b.put("effective_mode", prefs.effectiveMode());
                 b.put("memory_enabled", prefs.memoryEnabled());
+                b.put("busy", PetService.isBusy());
                 postJson("/state", b, token);
             } catch (Exception ignored) {
             }

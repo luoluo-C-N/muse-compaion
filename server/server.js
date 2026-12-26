@@ -142,7 +142,24 @@ function similarity(a,b){
   let inter=0; for(const g of ga) if(gb.has(g)) inter++;
   return inter/(ga.size+gb.size-inter);
 }
-function captureMultiplier(){ return state.unanswered>=6?2:state.unanswered>=3?1.5:1; }
+// 对齐参考实现：倍率乘在“看屏间隔”上，大于 1 = 看得更慢。
+// 只有安静档会因为“没人接话”退避：每次没人应答 +1/4，最多 2 倍；
+// 而用户刚回过话（2 分钟内）倍率 ×0.8 = 看得更勤一点，她在等主人下一句。
+function captureMultiplierFor(mode, unanswered, lastUserReplyAt, now){
+  let factor = 1;
+  if (mode === 'quiet') factor = Math.min(2, 1 + Math.max(0, (unanswered || 0) - 1) * 0.25);
+  // 用户刚说过话 → 间隔 ×0.8，看得勤一点（参考实现 _factor 里的 replied=0.8）
+  if (lastUserReplyAt && now - lastUserReplyAt <= 120000) factor *= 0.8;
+  return Math.round(Math.min(2, Math.max(0.8, factor)) * 100) / 100;
+}
+function captureMultiplier(){
+  const dev = state.device || {};
+  const mode = dev.effective_mode || dev.mode || 'daily';
+  return captureMultiplierFor(mode, state.unanswered, state.last_user_reply_at, Date.now());
+}
+function mindsBusyBlocks(mode, busy, urgent, inReplyTo){
+  return !!busy && MINDS_BUSY_MODES.has(mode) && !urgent && !inReplyTo;
+}
 // 截图帧和用户快速回复分两个队列：回复不能被新截图挤掉。
 const NOTE_TTL_MS = 10 * 60000;
 function purgeExpiredFrames(now){
@@ -151,12 +168,20 @@ function purgeExpiredFrames(now){
   state.notes=state.notes.filter(x=>now-x.at<=NOTE_TTL_MS);
   return before-state.pending.length-state.notes.length; }
 function pendingItems(){ return [...state.pending, ...state.notes].sort((a,b)=>a.seq-b.seq); }
-function throttleCheck(now, text, force){
+// 档位对应关系：quiet=安静 daily=日常 roast=吐槽 together=一起看
+// 安静/日常档“忙时等她”：用户在打字就不插话，跟参考实现的 mindsBusy 一致；
+// 紧急的（urgent）或她直接回用户那句话（in_reply_to）不受此限。
+const MINDS_BUSY_MODES = new Set(['quiet', 'daily']);
+const BUSY_FRESH_MS = 120000;
+function throttleCheck(now, text, force, opts){
   if(force) return null;
+  opts = opts || {};
   const dev=state.device||{}; const mode=dev.effective_mode||dev.mode||'daily';
   if(dev.paused) return {reason:'paused',retry_after_ms:0};
   if(dev.record_only) return {reason:'record_only',retry_after_ms:0};
   if(dev.muted_until && dev.muted_until>now) return {reason:'muted',retry_after_ms:dev.muted_until-now};
+  const busy = !!dev.busy && now-(dev.busy_at||0)<BUSY_FRESH_MS;
+  if(mindsBusyBlocks(mode, busy, opts.urgent, opts.inReplyTo)) return {reason:'user_busy',retry_after_ms:0,mode};
   if(state.last_user_reply_at && now-state.last_user_reply_at<3000) return {reason:'user_just_spoke',retry_after_ms:3000-(now-state.last_user_reply_at)};
   const gap=SPEAK_GAP_MS[mode]||60000;
   if(state.last_reply_at && now-state.last_reply_at<gap) return {reason:'speak_gap',retry_after_ms:gap-(now-state.last_reply_at),mode};
@@ -284,7 +309,8 @@ const server = http.createServer(async (req, res) => {
           }
           replyTo = s;
         }
-        const throttled = throttleCheck(now, text, !!body.force || replyTo !== null);
+        const throttled = throttleCheck(now, text, !!body.force || replyTo !== null,
+          { urgent: !!body.urgent, inReplyTo: replyTo !== null });
         if (throttled) return json(res, 429, { ok: false, throttled: true, ...throttled });
         const emotion = ['idle','talk','think','surprise','happy','sleep'].includes(body.emotion) ? body.emotion : 'talk';
         const ev = { seq: nextSeq(), type: 'reply', text, emotion, at: now };
@@ -409,7 +435,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/state' && req.method === 'POST') {
       const body = await readJson(req);
-      state.device = { watching: !!body.watching, mode: String(body.mode || ''), effective_mode: String(body.effective_mode || body.mode || ''), muted_until: Number(body.muted_until) || 0, paused: !!body.paused, record_only: !!body.record_only, night_quiet: body.night_quiet !== false, memory_enabled: !!body.memory_enabled, at: now };
+      const busy = !!body.busy;
+      state.device = { watching: !!body.watching, mode: String(body.mode || ''), effective_mode: String(body.effective_mode || body.mode || ''), muted_until: Number(body.muted_until) || 0, paused: !!body.paused, record_only: !!body.record_only, night_quiet: body.night_quiet !== false, memory_enabled: !!body.memory_enabled, busy, busy_at: busy ? now : 0, at: now };
       save();
       return json(res, 200, { ok: true });
     }
@@ -424,4 +451,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, SPEAK_GAP_MS, HOURLY_CAP };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
