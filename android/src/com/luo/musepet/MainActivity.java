@@ -690,20 +690,10 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         applyTheme();
 
-        String[][] deco = {
-                {"✿", "16", "24", "70", "#F7A8C4"}, {"✦", "13", "320", "90", "#B79CED"},
-                {"✿", "12", "300", "300", "#F7A8C4"}, {"✦", "14", "40", "260", "#E56AA0"},
-                {"✦", "11", "330", "200", "#E56AA0"}, {"✿", "11", "70", "150", "#F7A8C4"},
-        };
-        for (String[] d : deco) {
-            TextView t = text(d[0], Integer.parseInt(d[1]), Color.parseColor(d[4]), false);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = dp(Integer.parseInt(d[2]));
-            lp.topMargin = dp(Integer.parseInt(d[3]));
-            t.setLayoutParams(lp);
-            stage.addView(t);
-        }
+        // 背景装饰层：星点 + 花瓣（Canvas 画，按屏幕比例定位）
+        StageBackdrop deco = new StageBackdrop(this);
+        stage.addView(deco, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         statusCapsule = text("Muse · 在陪你", 13, 0xFF5B4A8A, true);
         statusCapsule.setGravity(Gravity.CENTER);
@@ -3336,13 +3326,18 @@ public class MainActivity extends Activity {
         else line = "邪王真眼盯着你呢，回到桌面我陪你";
         stageLine.setText(line);
         if (statusCapsule != null) {
-            statusCapsule.setText(!paired ? "Muse · 等你配对"
-                    : !running ? "Muse · 出不来"
-                    : paused ? "Muse · 休息中"
-                    : muted ? "Muse · 安静中"
-                    : night ? "Muse · 小声陪你"
-                    : prefs.recordOnly() ? "Muse · 只记不说"
-                    : "Muse · 在陪你");
+            String status = !paired ? "等你配对"
+                    : !running ? "出不来"
+                    : paused ? "休息中"
+                    : muted ? "安静中"
+                    : night ? "小声陪你"
+                    : prefs.recordOnly() ? "只记不说"
+                    : "在陪你";
+            // 参考实现：名字深色、状态灰色（用 Span 分别上色）
+            android.text.SpannableString ss = new android.text.SpannableString("Muse · " + status);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF4A3A75), 0, 4, 0);
+            ss.setSpan(new android.text.style.ForegroundColorSpan(0xFF9A86C8), 4, ss.length(), 0);
+            statusCapsule.setText(ss);
         }
         if (greetingLine != null) greetingLine.setText(greetingText());
 
