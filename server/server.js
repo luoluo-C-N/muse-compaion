@@ -223,6 +223,21 @@ function normalizeMemoryText(v){
 // 自动想起（lite）：把最近几条「她记得的事」随 pending 一起给 Muse，
 // 让她接得上旧梗。只给最近的几条，不做 embedding 检索、不猜相关性。
 const RECALL_MAX = 5;
+// 记忆检索（lite）：子串命中 + 字符二元组相似度排序，不做向量、不引入模型。
+function rankMemories(list, q, limit){
+  if (!Array.isArray(list)) return [];
+  const raw = String(q == null ? '' : q).trim().toLowerCase();
+  if (!raw) return [];
+  const scored = [];
+  for (const m of list) {
+    const text = String(m.text || '');
+    const hit = text.toLowerCase().includes(raw);
+    const score = hit ? Math.max(0.5, similarity(text, q)) : similarity(text, q);
+    if (score > 0.15) scored.push({ m, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit || 5).map(x => x.m);
+}
 function recentMemories(list, max){
   if (!Array.isArray(list)) return [];
   return list.slice(-(max || RECALL_MAX)).reverse().map(m => ({ id: m.id, text: m.text, at: m.at }));
@@ -480,6 +495,11 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/admin/memory' && req.method === 'GET') {
         const limit = Math.min(MEMORY_MAX_ITEMS, Math.max(1, Number(url.searchParams.get('limit') || 50)));
+        const q = String(url.searchParams.get('q') || '').trim();
+        if (q) {
+          const ranked = rankMemories(state.memories, q, limit);
+          return json(res, 200, { memories: ranked, total: ranked.length, query: q });
+        }
         return json(res, 200, { memories: state.memories.slice(-limit), total: state.memories.length });
       }
       if (p === '/admin/memory/update' && req.method === 'POST') {
@@ -645,4 +665,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, recentMemories, presenceSignals, localHour, isNightHour, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, SPEAK_GAP_MS, HOURLY_CAP, resolveHourlyCap, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, recentMemories, rankMemories, presenceSignals, localHour, isNightHour, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, RECALL_MAX, SPEAK_GAP_MS, HOURLY_CAP, resolveHourlyCap, MINDS_BUSY_MODES, BUSY_FRESH_MS };
