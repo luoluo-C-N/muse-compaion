@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, SALIENCE_MIN, BUSY_SALIENCE } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, normalizeNotice, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -121,4 +121,35 @@ test('忙时只有够份量（≥0.85）才打扰', () => {
   assert.equal(urgentFor(0.8), false);
   assert.equal(urgentFor(0.85), true);
   assert.equal(urgentFor(0.9), true);
+});
+
+// ---- 通知留意：只提醒 / 按 App 看内容 ----
+test('通知没有包名一律拒收', () => {
+  assert.equal(normalizeNotice({}), null);
+  assert.equal(normalizeNotice({ pkg: '' }), null);
+  assert.equal(normalizeNotice(null), null);
+});
+
+test('默认是只提醒，而且不带任何内容字段', () => {
+  const n = normalizeNotice({ pkg: 'com.example.im', app_name: '微信', title: '你好', text: '在吗' });
+  assert.equal(n.level, 'remind');
+  assert.equal(n.text, undefined);   // 只提醒档不会把内容带上来
+  assert.equal(n.title, undefined);
+  assert.equal(n.pkg, 'com.example.im');
+});
+
+test('看内容档才带标题与正文，并且有长度上限', () => {
+  const long = 'x'.repeat(500);
+  const n = normalizeNotice({ pkg: 'com.example.im', level: 'content', title: long, text: long });
+  assert.equal(n.level, 'content');
+  assert.equal(n.title.length, 120);
+  assert.equal(n.text.length, 300);
+});
+
+test('未知的 level 回落到只提醒', () => {
+  assert.equal(normalizeNotice({ pkg: 'a.b', level: 'everything' }).level, 'remind');
+});
+
+test('通知队列 TTL 是 10 分钟', () => {
+  assert.equal(NOTICE_TTL_MS, 600000);
 });

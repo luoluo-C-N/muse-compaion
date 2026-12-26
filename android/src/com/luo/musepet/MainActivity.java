@@ -29,6 +29,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -48,6 +49,9 @@ public class MainActivity extends Activity {
     private TextView statsLine;
     private long lastStatsFetchAt = 0;
     private ImageView stagePet;
+    private Button noticeToggleBtn;
+    private TextView noticeStatusText;
+    private LinearLayout noticeAppList;
     private TextView codeView;
     private EditText longtermInput;
     private Button longtermBtn;
@@ -1109,6 +1113,7 @@ public class MainActivity extends Activity {
         root.addView(buildStatusCard());
         root.addView(buildPermissionCard());
         root.addView(buildModeCard());
+        root.addView(buildNoticeCard());
         root.addView(buildBlacklistCard());
         TextView footer = text("Muse 小宠物 v2.7 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
@@ -1501,6 +1506,119 @@ public class MainActivity extends Activity {
                 handler.post(() -> Toast.makeText(this, "清空失败，稍后再试", Toast.LENGTH_SHORT).show());
             }
         }).start();
+    }
+
+    // ---------- 通知留意 ----------
+
+    private boolean hasNoticeAccess() {
+        try {
+            String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            return flat != null && flat.contains(getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private View buildNoticeCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("通知留意"));
+        TextView desc = text("开启后她只知道「哪个 App 来了通知」，默认不读内容。想让她看懂某个 App 的消息，"
+                + "就把那个 App 单独切成「看内容」——内容只递给她、不落库，锁屏和银行/支付类一律不看。",
+                12, 0xFF9A86C8, false);
+        desc.setPadding(0, dp(4), 0, dp(10));
+        card.addView(desc);
+
+        noticeToggleBtn = button("", 0xFFB79CED, Color.WHITE);
+        noticeToggleBtn.setOnClickListener(v -> {
+            prefs.setNoticeEnabled(!prefs.noticeEnabled());
+            Api.postState(prefs, PetService.isRunning());
+            refreshNoticeCard();
+        });
+        card.addView(noticeToggleBtn);
+
+        noticeStatusText = text("", 12, 0xFFE56AA0, false);
+        noticeStatusText.setPadding(0, dp(8), 0, 0);
+        card.addView(noticeStatusText);
+
+        Button grant = button("去系统设置里授权「通知使用权」", 0xFFFFF3F7, 0xFF6B5B95);
+        grant.setOnClickListener(v -> openNoticeAccessSettings());
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        glp.topMargin = dp(8);
+        card.addView(grant, glp);
+
+        noticeAppList = new LinearLayout(this);
+        noticeAppList.setOrientation(LinearLayout.VERTICAL);
+        noticeAppList.setPadding(0, dp(10), 0, 0);
+        card.addView(noticeAppList);
+        refreshNoticeCard();
+        return card;
+    }
+
+    private void openNoticeAccessSettings() {
+        try {
+            startActivity(new Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"));
+        } catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {}
+        }
+    }
+
+    private void refreshNoticeCard() {
+        if (noticeToggleBtn == null) return;
+        boolean on = prefs.noticeEnabled();
+        boolean access = hasNoticeAccess();
+        noticeToggleBtn.setText(on ? "通知留意：已开启" : "通知留意：已关闭");
+        noticeStatusText.setText(!access
+                ? "还没授权「通知使用权」，点下面的按钮去系统设置里打开。"
+                : (on ? "已授权，按下面每个 App 的档位来。" : "已授权，但总开关关着，现在什么都不看。"));
+        if (noticeAppList == null) return;
+        noticeAppList.removeAllViews();
+        JSONArray arr;
+        try { arr = new JSONArray(prefs.noticeSeen()); } catch (Exception e) { arr = new JSONArray(); }
+        if (arr.length() == 0) {
+            noticeAppList.addView(text("还没有记录到通知。开启并授权后，来过通知的 App 会出现在这里。",
+                    11, 0xFFB8A6D9, false));
+            return;
+        }
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            final String pkg = o.optString("pkg");
+            if (pkg.isEmpty()) continue;
+            String name = o.optString("name", pkg);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(6), 0, 0);
+            TextView label = text(name, 13, 0xFF4A3A75, false);
+            row.addView(label, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            final Button lv = button(noticeLevelName(prefs.noticeLevel(pkg)), 0xFFFFF3F7, 0xFF6B5B95);
+            lv.setOnClickListener(v -> {
+                String next = nextNoticeLevel(prefs.noticeLevel(pkg));
+                prefs.setNoticeLevel(pkg, next);
+                lv.setText(noticeLevelName(next));
+                String[] pair = {"off", "remind", "content"};
+                int idx = next.equals("off") ? 0 : next.equals("remind") ? 1 : 2;
+                lv.setBackground(sticker(idx == 0 ? 0xFFFFF3F7 : idx == 1 ? 0xFFFFE3EF : 0xFFB79CED,
+                        16, 0xFFFFC7DC));
+                lv.setTextColor(idx == 2 ? Color.WHITE : 0xFF6B5B95);
+            });
+            row.addView(lv, new LinearLayout.LayoutParams(dp(84), dp(36)));
+            noticeAppList.addView(row);
+        }
+    }
+
+    private static String nextNoticeLevel(String cur) {
+        if ("remind".equals(cur)) return "content";
+        if ("content".equals(cur)) return "off";
+        return "remind";
+    }
+
+    private static String noticeLevelName(String level) {
+        if ("remind".equals(level)) return "只提醒";
+        if ("content".equals(level)) return "看内容";
+        return "不看";
     }
 
     private View buildBlacklistCard() {
