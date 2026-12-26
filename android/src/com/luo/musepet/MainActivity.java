@@ -2063,15 +2063,80 @@ public class MainActivity extends Activity {
         final LinearLayout onlineBox = new LinearLayout(this);
         onlineBox.setOrientation(LinearLayout.VERTICAL);
 
+        // 服务商预设：点一下填好地址/模型/音色（Key 仍要自己填）
+        final String[] presetKeys = TtsPresets.keys();
+        final String[] presetNames = TtsPresets.names();
+        final String[] curPreset = {"custom"};
+        final LinearLayout voiceRow = new LinearLayout(this);
+        voiceRow.setOrientation(LinearLayout.HORIZONTAL);
+        voiceRow.setPadding(0, dp(6), 0, 0);
+        final Runnable[] rebuildVoices = new Runnable[1];
+
         final EditText ep = field(prefs.ttsEndpoint(), "接口地址，如 https://api.openai.com/v1/audio/speech");
         final EditText key = field(prefs.ttsKey(), "API Key");
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         final EditText model = field(prefs.ttsModel(), "模型，如 tts-1");
         final EditText voice = field(prefs.ttsVoice(), "音色，如 alloy");
+        rebuildVoices[0] = () -> {
+            voiceRow.removeAllViews();
+            String[] vs = TtsPresets.voices(curPreset[0]);
+            if (vs.length == 0) {
+                voiceRow.addView(text("自定义接口：音色自己填", 11, 0xFFB8A6D9, false));
+                return;
+            }
+            for (String v : vs) {
+                Button vb = button(v, 0xFFFFF3F7, 0xFF6B5B95);
+                vb.setTextSize(11);
+                vb.setPadding(dp(2), dp(4), dp(2), dp(4));
+                vb.setMinWidth(0);
+                vb.setMinimumWidth(0);
+                LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (voiceRow.getChildCount() > 0) vlp.leftMargin = dp(3);
+                vb.setLayoutParams(vlp);
+                vb.setOnClickListener(x -> voice.setText(v));
+                voiceRow.addView(vb);
+            }
+        };
+
+        // 预设行
+        LinearLayout presetRow = new LinearLayout(this);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        presetRow.setPadding(0, dp(6), 0, 0);
+        Button[] presetChips = new Button[presetKeys.length];
+        for (int i = 0; i < presetKeys.length; i++) {
+            final int pi = i;
+            Button chip = button(presetNames[i], 0xFFFFF3F7, 0xFF6B5B95);
+            chip.setTextSize(12);
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) plp.leftMargin = dp(4);
+            chip.setLayoutParams(plp);
+            chip.setOnClickListener(v -> {
+                TtsPresets.Preset pr = TtsPresets.ALL[pi];
+                curPreset[0] = pr.key;
+                if (!pr.endpoint.isEmpty()) ep.setText(pr.endpoint);
+                model.setText(pr.model);
+                voice.setText(pr.voice);
+                for (int j = 0; j < presetChips.length; j++) {
+                    boolean active = j == pi;
+                    presetChips[j].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+                    presetChips[j].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+                }
+                rebuildVoices[0].run();
+            });
+            presetChips[i] = chip;
+            presetRow.addView(chip);
+        }
+        onlineBox.addView(text("服务商预设（Key 还是要自己填）", 11, 0xFF9A86C8, false));
+        onlineBox.addView(presetRow);
         onlineBox.addView(ep);
         onlineBox.addView(key);
         onlineBox.addView(model);
         onlineBox.addView(voice);
+        onlineBox.addView(text("音色（点一下填入）", 11, 0xFF9A86C8, false));
+        onlineBox.addView(voiceRow);
+        rebuildVoices[0].run();
         Button save = button("保存在线配置", 0xFFB79CED, Color.WHITE);
         save.setOnClickListener(v -> {
             prefs.setTtsEndpoint(ep.getText().toString().trim());
