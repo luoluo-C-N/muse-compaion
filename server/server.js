@@ -20,6 +20,8 @@ try {
 } catch {}
 if (!Array.isArray(state.notes)) state.notes = [];           // 用户快速回复队列（与截图分开）
 if (!Array.isArray(state.used_replies)) state.used_replies = []; // 已被用过的用户回复 seq
+if (!Array.isArray(state.memories)) state.memories = [];        // 她记得的事（长期，随状态落盘）
+if (typeof state.memory_seq !== 'number') state.memory_seq = 0;
 function save() {
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
@@ -168,6 +170,22 @@ function normSalience(v){
 function mindsBusyBlocks(mode, busy, urgent, inReplyTo){
   return !!busy && MINDS_BUSY_MODES.has(mode) && !urgent && !inReplyTo;
 }
+// ---- 她记得的事（长期记忆）----
+// 由 Muse 自己写成一句叙事（不是聊天记录复述）；手机端可看、可单条删、可清空。
+const MEMORY_MAX_ITEMS = 200;
+const MEMORY_TEXT_MAX = 200;
+function normalizeMemoryText(v){
+  const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  return t.length > MEMORY_TEXT_MAX ? t.slice(0, MEMORY_TEXT_MAX) : t;
+}
+function pushMemory(list, id, text, at){
+  const item = { id, text, at };
+  list.push(item);
+  while (list.length > MEMORY_MAX_ITEMS) list.shift();
+  return item;
+}
+
 // 截图帧和用户快速回复分两个队列：回复不能被新截图挤掉。
 const NOTE_TTL_MS = 10 * 60000;
 function purgeExpiredFrames(now){
@@ -175,7 +193,24 @@ function purgeExpiredFrames(now){
   state.pending=state.pending.filter(x=>{ if(x.file && now-x.at>FRAME_TTL_MS){ try{fs.unlinkSync(path.join(DATA,x.file));}catch{} return false;} return true; });
   state.notes=state.notes.filter(x=>now-x.at<=NOTE_TTL_MS);
   return before-state.pending.length-state.notes.length; }
-function pendingItems(){ return [...state.pending, ...state.notes].sort((a,b)=>a.seq-b.seq); }
+function pendingItems(){ purgeNotices(Date.now()); return [...state.pending, ...state.notes, ...notices].sort((a,b)=>a.seq-b.seq); }
+// 通知留意：只放内存，进程重启就没了——通知内容不落库、不写 history、不进记忆。
+const NOTICE_TTL_MS = 10 * 60000;
+const NOTICE_MAX = 20;
+let notices = [];
+function purgeNotices(now){ notices = notices.filter(n => now - n.at <= NOTICE_TTL_MS); }
+// 手机端只会把用户逐个 App 授权过的通知送上来；这里再兜一层长度与类型校验。
+function normalizeNotice(body){
+  const pkg = String((body && body.pkg) || '').slice(0, 128);
+  if (!pkg) return null;
+  const level = body.level === 'content' ? 'content' : 'remind';
+  const out = { pkg, app_name: String(body.app_name || '').slice(0, 64), level };
+  if (level === 'content') {
+    out.title = String(body.title || '').slice(0, 120);
+    out.text = String(body.text || '').slice(0, 300);
+  }
+  return out;
+}
 // 档位对应关系：quiet=安静 daily=日常 roast=吐槽 together=一起看
 // 安静/日常档“忙时等她”：用户在打字就不插话，跟参考实现的 mindsBusy 一致；
 // 紧急的（urgent）或她直接回用户那句话（in_reply_to）不受此限。
@@ -294,6 +329,7 @@ const server = http.createServer(async (req, res) => {
           pairs: Object.values(state.pairs).filter(x => x.expires > now).map(x => ({ code: x.code, device_name: x.device_name, approved: x.approved })),
           frames: pendingItems(),
           notes: state.notes,
+          notices,
           device: state.device,
           events: state.events.slice(-20),
           last_reply_at: state.last_reply_at || 0,
@@ -358,6 +394,33 @@ const server = http.createServer(async (req, res) => {
         save();
         return json(res, 200, { ok: true, seq: ev.seq });
       }
+      if (p === '/admin/memory' && req.method === 'POST') {
+        const body = await readJson(req);
+        const text = normalizeMemoryText(body.text);
+        if (!text) return json(res, 400, { error: 'empty' });
+        const dev = state.device || {};
+        if (!dev.memory_enabled) {
+          // 开关是主人的硬边界，不留 force 绕过
+          return json(res, 409, { error: 'memory_disabled', hint: '主人关了陪看记忆，先别写' });
+        }
+        state.memory_seq = (state.memory_seq || 0) + 1;
+        const item = pushMemory(state.memories, state.memory_seq, text, now);
+        save();
+        return json(res, 200, { ok: true, id: item.id });
+      }
+      if (p === '/admin/memory' && req.method === 'GET') {
+        const limit = Math.min(MEMORY_MAX_ITEMS, Math.max(1, Number(url.searchParams.get('limit') || 50)));
+        return json(res, 200, { memories: state.memories.slice(-limit), total: state.memories.length });
+      }
+      if (p === '/admin/memory/delete' && req.method === 'POST') {
+        const body = await readJson(req);
+        if (body.clear) { state.memories = []; save(); return json(res, 200, { ok: true, cleared: true }); }
+        const id = typeof body.id === 'number' ? body.id : NaN;
+        const before = state.memories.length;
+        state.memories = state.memories.filter(m => m.id !== id);
+        save();
+        return json(res, 200, { ok: true, removed: before - state.memories.length });
+      }
       if (p === '/admin/ack' && req.method === 'POST') {
         const body = await readJson(req);
         const seq = typeof body.seq === 'number' ? body.seq : NaN;
@@ -365,6 +428,7 @@ const server = http.createServer(async (req, res) => {
         if (item && item.file) { try { fs.unlinkSync(path.join(DATA, item.file)); } catch {} }
         state.pending = state.pending.filter(x => x.seq !== seq);
         state.notes = state.notes.filter(x => x.seq !== seq);
+        notices = notices.filter(x => x.seq !== seq);
         save();
         return json(res, 200, { ok: true });
       }
@@ -438,6 +502,32 @@ const server = http.createServer(async (req, res) => {
       save();
       return json(res, 200, { ok: true, seq: ev.seq });
     }
+    if (p === '/notice' && req.method === 'POST') {
+      const body = await readJson(req);
+      if (body.level === 'content' && !body.text && !body.title) return json(res, 400, { error: 'empty_notice' });
+      const n = normalizeNotice(body);
+      if (!n) return json(res, 400, { error: 'bad_notice' });
+      const seq = nextSeq();
+      purgeNotices(now);
+      notices.push({ seq, ...n, at: now });
+      while (notices.length > NOTICE_MAX) notices.shift();
+      save();   // 只把 seq 计数落盘，通知内容留在内存
+      return json(res, 200, { ok: true, seq });
+    }
+    if (p === '/memory' && req.method === 'GET') {
+      const limit = Math.min(MEMORY_MAX_ITEMS, Math.max(1, Number(url.searchParams.get('limit') || 100)));
+      return json(res, 200, { memories: state.memories.slice(-limit), total: state.memories.length,
+        enabled: !!(state.device || {}).memory_enabled });
+    }
+    if (p === '/memory/delete' && req.method === 'POST') {
+      const body = await readJson(req);
+      if (body.clear) { state.memories = []; save(); return json(res, 200, { ok: true, cleared: true }); }
+      const id = typeof body.id === 'number' ? body.id : NaN;
+      const before = state.memories.length;
+      state.memories = state.memories.filter(m => m.id !== id);
+      save();
+      return json(res, 200, { ok: true, removed: before - state.memories.length });
+    }
     if (p === '/history' && req.method === 'GET') {
       const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
       return json(res, 200, { history: state.history.slice(-limit) });
@@ -469,4 +559,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, SALIENCE_MIN, BUSY_SALIENCE, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };

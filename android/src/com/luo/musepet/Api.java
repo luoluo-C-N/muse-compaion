@@ -84,6 +84,14 @@ public class Api {
         if (code >= 400) throw new java.io.IOException("HTTP " + code);
     }
 
+    /** 通知留意：把「某 App 来了通知」（可选带标题/正文）递上去。内容服务端只放内存。 */
+    public static void postNotice(JSONObject body, String token) {
+        if (token == null || token.isEmpty()) return;
+        new Thread(() -> {
+            try { postJson("/notice", body, token); } catch (Exception ignored) {}
+        }).start();
+    }
+
     public static void postState(Prefs prefs, boolean watching) {
         String token = prefs.token();
         if (token.isEmpty()) return;
