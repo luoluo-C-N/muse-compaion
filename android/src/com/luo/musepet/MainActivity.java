@@ -1639,6 +1639,7 @@ public class MainActivity extends Activity {
         root.addView(buildVoiceCard());
         root.addView(buildNoticeCard());
         root.addView(buildBlacklistCard());
+        root.addView(buildHourlyCapCard());
         TextView footer = text("Muse 小宠物 v3.1 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
@@ -2173,6 +2174,54 @@ public class MainActivity extends Activity {
         if ("remind".equals(level)) return "只提醒";
         if ("content".equals(level)) return "看内容";
         return "不看";
+    }
+
+    /** 每小时发言上限：跟随档位 / 不限 / 10 / 20 / 40。 */
+    private View buildHourlyCapCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("每小时最多说几句"));
+        TextView hint = text("超过这个数她就先不说话，等下一个小时。选「跟随档位」就按当前档位的默认值"
+                + "（安静 10 / 日常 20 / 吐槽 30 / 一起看 40）。", 12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(4), 0, dp(8));
+        card.addView(hint);
+        int[] vals = {-1, 0, 10, 20, 40};
+        String[] labels = {"跟随档位", "不限", "10", "20", "40"};
+        Button[] chips = new Button[vals.length];
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < vals.length; i++) {
+            final int val = vals[i];
+            Button chip = button(labels[i], 0xFFFFF3F7, 0xFF6B5B95);
+            chip.setTextSize(12);
+            chip.setPadding(dp(2), dp(6), dp(2), dp(6));
+            chip.setMinWidth(0);
+            chip.setMinimumWidth(0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(4);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                prefs.setHourlyCap(val);
+                refreshHourlyCapChips(chips, vals);
+                Api.postState(prefs, PetService.isRunning());
+                Toast.makeText(this, val < 0 ? "好，跟着档位来" : (val == 0 ? "好，不限次数" : "好，每小时最多 " + val + " 句"),
+                        Toast.LENGTH_SHORT).show();
+            });
+            chips[i] = chip;
+            row.addView(chip);
+        }
+        card.addView(row);
+        refreshHourlyCapChips(chips, vals);
+        return card;
+    }
+
+    private void refreshHourlyCapChips(Button[] chips, int[] vals) {
+        int cur = prefs.hourlyCap();
+        for (int i = 0; i < chips.length; i++) {
+            boolean active = vals[i] == cur;
+            chips[i].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+            chips[i].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+        }
     }
 
     private View buildBlacklistCard() {

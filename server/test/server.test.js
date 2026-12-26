@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, resolveHourlyCap } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -207,4 +207,26 @@ test('未知/非字符串回落 talk', () => {
   assert.equal(normEmotion(123), 'talk');
   // think 不在 10 种词表里（它是姿势不是情绪），应回落 talk
   assert.equal(normEmotion('think'), 'talk');
+});
+
+// ---- 每小时发言上限可配 ----
+test('不设就跟随档位默认', () => {
+  assert.equal(resolveHourlyCap({}, 'quiet'), 10);
+  assert.equal(resolveHourlyCap({}, 'daily'), 20);
+  assert.equal(resolveHourlyCap(null, 'roast'), 30);
+  assert.equal(resolveHourlyCap({ hourly_cap: null }, 'together'), 40);
+});
+
+test('0 表示不限，最高 60', () => {
+  assert.equal(resolveHourlyCap({ hourly_cap: 0 }, 'daily'), 0);
+  assert.equal(resolveHourlyCap({ hourly_cap: 30 }, 'daily'), 30);
+  assert.equal(resolveHourlyCap({ hourly_cap: 60 }, 'daily'), 60);
+  assert.equal(resolveHourlyCap({ hourly_cap: 100 }, 'daily'), 60);
+});
+
+test('负数/非数字/NaN 一律回落到档位默认', () => {
+  assert.equal(resolveHourlyCap({ hourly_cap: -1 }, 'daily'), 20);
+  assert.equal(resolveHourlyCap({ hourly_cap: '30' }, 'daily'), 20);
+  assert.equal(resolveHourlyCap({ hourly_cap: NaN }, 'daily'), 20);
+  assert.equal(resolveHourlyCap({ hourly_cap: Infinity }, 'daily'), 20);
 });

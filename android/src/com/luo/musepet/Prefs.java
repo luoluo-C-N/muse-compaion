@@ -45,6 +45,10 @@ public class Prefs {
     public boolean ttsEnabled() { return sp.getBoolean("tts_enabled", false); }
     public void setTtsEnabled(boolean v) { sp.edit().putBoolean("tts_enabled", v).apply(); }
 
+    /** 每小时最多说几句：-1 跟随档位默认，0 不限，1–60 自定义。 */
+    public int hourlyCap() { return sp.getInt("hourly_cap", -1); }
+    public void setHourlyCap(int v) { sp.edit().putInt("hourly_cap", v).apply(); }
+
     public boolean nightQuiet() { return sp.getBoolean("night_quiet", true); }
     public void setNightQuiet(boolean v) { sp.edit().putBoolean("night_quiet", v).apply(); }
 
