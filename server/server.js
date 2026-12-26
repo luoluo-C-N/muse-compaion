@@ -20,6 +20,8 @@ try {
 } catch {}
 if (!Array.isArray(state.notes)) state.notes = [];           // 用户快速回复队列（与截图分开）
 if (!Array.isArray(state.used_replies)) state.used_replies = []; // 已被用过的用户回复 seq
+if (!Array.isArray(state.memories)) state.memories = [];        // 她记得的事（长期，随状态落盘）
+if (typeof state.memory_seq !== 'number') state.memory_seq = 0;
 function save() {
   const tmp = STATE_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
@@ -168,6 +170,22 @@ function normSalience(v){
 function mindsBusyBlocks(mode, busy, urgent, inReplyTo){
   return !!busy && MINDS_BUSY_MODES.has(mode) && !urgent && !inReplyTo;
 }
+// ---- 她记得的事（长期记忆）----
+// 由 Muse 自己写成一句叙事（不是聊天记录复述）；手机端可看、可单条删、可清空。
+const MEMORY_MAX_ITEMS = 200;
+const MEMORY_TEXT_MAX = 200;
+function normalizeMemoryText(v){
+  const t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  return t.length > MEMORY_TEXT_MAX ? t.slice(0, MEMORY_TEXT_MAX) : t;
+}
+function pushMemory(list, id, text, at){
+  const item = { id, text, at };
+  list.push(item);
+  while (list.length > MEMORY_MAX_ITEMS) list.shift();
+  return item;
+}
+
 // 截图帧和用户快速回复分两个队列：回复不能被新截图挤掉。
 const NOTE_TTL_MS = 10 * 60000;
 function purgeExpiredFrames(now){
@@ -376,6 +394,32 @@ const server = http.createServer(async (req, res) => {
         save();
         return json(res, 200, { ok: true, seq: ev.seq });
       }
+      if (p === '/admin/memory' && req.method === 'POST') {
+        const body = await readJson(req);
+        const text = normalizeMemoryText(body.text);
+        if (!text) return json(res, 400, { error: 'empty' });
+        const dev = state.device || {};
+        if (!dev.memory_enabled && !body.force) {
+          return json(res, 409, { error: 'memory_disabled', hint: '主人关了陪看记忆，先别写；确实要记就带 force:true' });
+        }
+        state.memory_seq = (state.memory_seq || 0) + 1;
+        const item = pushMemory(state.memories, state.memory_seq, text, now);
+        save();
+        return json(res, 200, { ok: true, id: item.id });
+      }
+      if (p === '/admin/memory' && req.method === 'GET') {
+        const limit = Math.min(MEMORY_MAX_ITEMS, Math.max(1, Number(url.searchParams.get('limit') || 50)));
+        return json(res, 200, { memories: state.memories.slice(-limit), total: state.memories.length });
+      }
+      if (p === '/admin/memory/delete' && req.method === 'POST') {
+        const body = await readJson(req);
+        if (body.clear) { state.memories = []; save(); return json(res, 200, { ok: true, cleared: true }); }
+        const id = typeof body.id === 'number' ? body.id : NaN;
+        const before = state.memories.length;
+        state.memories = state.memories.filter(m => m.id !== id);
+        save();
+        return json(res, 200, { ok: true, removed: before - state.memories.length });
+      }
       if (p === '/admin/ack' && req.method === 'POST') {
         const body = await readJson(req);
         const seq = typeof body.seq === 'number' ? body.seq : NaN;
@@ -469,6 +513,20 @@ const server = http.createServer(async (req, res) => {
       save();   // 只把 seq 计数落盘，通知内容留在内存
       return json(res, 200, { ok: true, seq });
     }
+    if (p === '/memory' && req.method === 'GET') {
+      const limit = Math.min(MEMORY_MAX_ITEMS, Math.max(1, Number(url.searchParams.get('limit') || 100)));
+      return json(res, 200, { memories: state.memories.slice(-limit), total: state.memories.length,
+        enabled: !!(state.device || {}).memory_enabled });
+    }
+    if (p === '/memory/delete' && req.method === 'POST') {
+      const body = await readJson(req);
+      if (body.clear) { state.memories = []; save(); return json(res, 200, { ok: true, cleared: true }); }
+      const id = typeof body.id === 'number' ? body.id : NaN;
+      const before = state.memories.length;
+      state.memories = state.memories.filter(m => m.id !== id);
+      save();
+      return json(res, 200, { ok: true, removed: before - state.memories.length });
+    }
     if (p === '/history' && req.method === 'GET') {
       const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
       return json(res, 200, { history: state.history.slice(-limit) });
@@ -500,4 +558,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, normalizeNotice, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };

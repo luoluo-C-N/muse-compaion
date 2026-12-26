@@ -52,6 +52,9 @@ public class MainActivity extends Activity {
     private Button noticeToggleBtn;
     private TextView noticeStatusText;
     private LinearLayout noticeAppList;
+    private LinearLayout memoryListBox;
+    private TextView memoryHint;
+    private long memoryClearArmedAt = 0;
     private TextView codeView;
     private EditText longtermInput;
     private Button longtermBtn;
@@ -255,6 +258,7 @@ public class MainActivity extends Activity {
             scrollChatToBottom();
         } else if ("memory".equals(name)) {
             loadHistory();
+            refreshMemories();
         } else if ("tasks".equals(name)) {
             renderTasks();
         } else if ("her".equals(name)) {
@@ -846,6 +850,7 @@ public class MainActivity extends Activity {
         segHers.setOnClickListener(v -> setMemoryFilter("hers"));
         root.addView(seg);
         root.addView(buildMemorySwitchCard());
+        root.addView(buildMemoriesCard());
         root.addView(buildMemoryCard());
         return scroll;
     }
@@ -891,6 +896,108 @@ public class MainActivity extends Activity {
         });
         card.addView(memorySwitch);
         return card;
+    }
+
+    /** 她记得的事：Muse 自己写的长期记忆，手机端可看、可单条删、可清空。 */
+    private View buildMemoriesCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("她记得的事（长期）"));
+        memoryHint = text("她还一条都没记。开了上面的陪看记忆，她才会把值得记住的事写成一句话留在这里。",
+                12, 0xFF9A86C8, false);
+        memoryHint.setPadding(0, dp(4), 0, dp(6));
+        card.addView(memoryHint);
+        memoryListBox = new LinearLayout(this);
+        memoryListBox.setOrientation(LinearLayout.VERTICAL);
+        card.addView(memoryListBox);
+        TextView clearBtn = text("清空她记得的全部", 12, 0xFFE56AA0, true);
+        clearBtn.setPadding(0, dp(12), 0, 0);
+        clearBtn.setOnClickListener(v -> {
+            long now = System.currentTimeMillis();
+            if (now - memoryClearArmedAt > 3000) {
+                memoryClearArmedAt = now;
+                Toast.makeText(this, "再点一次就清空（3 秒内）", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            memoryClearArmedAt = 0;
+            new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject();
+                    b.put("clear", true);
+                    Api.postJson("/memory/delete", b, prefs.token());
+                    handler.post(() -> {
+                        Toast.makeText(this, "清空好了", Toast.LENGTH_SHORT).show();
+                        refreshMemories();
+                    });
+                } catch (Exception ignored) {}
+            }).start();
+        });
+        card.addView(clearBtn);
+        refreshMemories();
+        return card;
+    }
+
+    private void refreshMemories() {
+        if (memoryListBox == null || prefs.token().isEmpty()) return;
+        new Thread(() -> {
+            try {
+                JSONObject res = Api.getJson("/memory?limit=100", prefs.token());
+                org.json.JSONArray arr = res.optJSONArray("memories");
+                handler.post(() -> renderMemories(arr == null ? new org.json.JSONArray() : arr));
+            } catch (Exception ignored) {
+            }
+        }).start();
+    }
+
+    private void renderMemories(org.json.JSONArray arr) {
+        if (memoryListBox == null) return;
+        memoryListBox.removeAllViews();
+        if (arr.length() == 0) {
+            memoryHint.setText("她还一条都没记。开了上面的陪看记忆，她才会把值得记住的事写成一句话留在这里。");
+            return;
+        }
+        memoryHint.setText("共 " + arr.length() + " 条。点右边的 ✕ 可以单独删掉一条。");
+        for (int i = arr.length() - 1; i >= 0; i--) {
+            JSONObject m = arr.optJSONObject(i);
+            if (m == null) continue;
+            final long id = m.optLong("id", -1);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, 0);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView body = text(m.optString("text", ""), 14, 0xFF333340, false);
+            col.addView(body);
+            long at = m.optLong("at", 0);
+            if (at > 0) {
+                TextView time = text(relativeTime(at), 11, 0xFFB8A6D9, false);
+                time.setPadding(0, dp(2), 0, 0);
+                col.addView(time);
+            }
+            row.addView(col, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView del = text("✕", 15, 0xFFE56AA0, true);
+            del.setPadding(dp(12), dp(6), dp(2), dp(6));
+            del.setOnClickListener(v -> {
+                if (id < 0) return;
+                new Thread(() -> {
+                    try {
+                        JSONObject b = new JSONObject();
+                        b.put("id", id);
+                        Api.postJson("/memory/delete", b, prefs.token());
+                        handler.post(this::refreshMemories);
+                    } catch (Exception ignored) {}
+                }).start();
+            });
+            row.addView(del);
+            memoryListBox.addView(row);
+            View line = new View(this);
+            line.setBackground(rounded(0xFFF1EAFB, 1));
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+            llp.topMargin = dp(8);
+            memoryListBox.addView(line, llp);
+        }
     }
 
     // ---------- 交代页 ----------
