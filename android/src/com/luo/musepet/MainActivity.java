@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private TextView stageLine;
     private TextView statusCapsule;
     private LinearLayout rootView;
+    private TextView themeValue, voiceValue, capValue, modelValue, noticeValue, blacklistValue;
     private LinearLayout tabBar;
     private View tabMark;
     private View stageRoot;
@@ -382,6 +383,7 @@ public class MainActivity extends Activity {
         } else if ("her".equals(name)) {
             refreshStatus();
             refreshIntimacy();
+            refreshHerValues();
         }
     }
 
@@ -2040,15 +2042,34 @@ public class MainActivity extends Activity {
         root.addView(buildPermissionCard());
         root.addView(groupLabel("陪伴"));
         root.addView(buildModeCard());
-        root.addView(buildHourlyCapCard());
+        capValue = herValueText();
+        root.addView(settingRow("每小时最多说几句", "跟着档位，或者自己定", capValue,
+                () -> { showCardDialog("每小时最多说几句", buildHourlyCapCard()); refreshHerValues(); }));
         root.addView(groupLabel("她"));
-        root.addView(buildModelCard());
-        root.addView(buildVoiceCard());
-        root.addView(buildThemeCard());
-        root.addView(buildNoticeCard());
-        root.addView(buildAssistantCard());
-        root.addView(buildProjectionCard());
-        root.addView(buildBlacklistCard());
+        modelValue = herValueText();
+        root.addView(settingRow("她的模型（Live2D）", "模型包位", modelValue,
+                () -> { showCardDialog("她的模型（Live2D）", buildModelCard()); refreshHerValues(); }));
+        voiceValue = herValueText();
+        root.addView(settingRow("她的声音", "手机自带 / 在线 TTS", voiceValue,
+                () -> { showCardDialog("她的声音", buildVoiceCard()); refreshHerValues(); }));
+        themeValue = herValueText();
+        root.addView(settingRow("小屋外观", "配色 / 背景图", themeValue,
+                () -> { showCardDialog("小屋外观", buildThemeCard()); refreshHerValues(); }));
+        noticeValue = herValueText();
+        root.addView(settingRow("通知留意", "默认关，逐 App 不看 / 只提醒 / 看内容", noticeValue,
+                () -> { showCardDialog("通知留意", buildNoticeCard()); refreshHerValues(); }));
+        blacklistValue = herValueText();
+        root.addView(settingRow("不看这些应用", "银行/支付默认不看，可自己加", blacklistValue,
+                () -> { showCardDialog("不看这些应用", buildBlacklistCard()); refreshHerValues(); }));
+        TextView assistValue = herValueText();
+        assistValue.setText("去设置");
+        root.addView(settingRow("系统数字助理", "用助理手势唤起小屋", assistValue,
+                () -> showCardDialog("系统数字助理", buildAssistantCard())));
+        TextView projValue = herValueText();
+        projValue.setText("实验");
+        root.addView(settingRow("录屏备用采集", "无障碍截图不可用时", projValue,
+                () -> showCardDialog("录屏备用采集", buildProjectionCard())));
+        refreshHerValues();
         TextView footer = text("Muse 小宠物 v3.4 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
@@ -3051,6 +3072,55 @@ public class MainActivity extends Activity {
         });
         card.addView(go);
         return card;
+    }
+
+    /** 把一个卡片塞进弹窗里看/改（列表行点开它）。 */
+    private void showCardDialog(String title, View content) {
+        ScrollView sv = new ScrollView(this);
+        sv.addView(content);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(sv)
+                .setPositiveButton("好", null)
+                .show();
+    }
+
+    private TextView herValueText() {
+        TextView t = text("", 13, 0xFF9A86C8, false);
+        t.setPadding(dp(8), 0, dp(2), 0);
+        return t;
+    }
+
+    private static String themeName(String key) {
+        if ("mint".equals(key)) return "薄荷";
+        if ("lilac".equals(key)) return "樱紫";
+        return "奶油粉";
+    }
+
+    private static String capText(int cap) {
+        if (cap < 0) return "跟随档位";
+        if (cap == 0) return "不限";
+        return cap + " 句";
+    }
+
+    private void refreshHerValues() {
+        if (themeValue != null) themeValue.setText(themeName(prefs.themeKey()));
+        if (voiceValue != null) {
+            voiceValue.setText(!prefs.ttsEnabled() ? "关"
+                    : ("online".equals(prefs.ttsMode()) ? "在线 TTS" : "手机自带"));
+        }
+        if (capValue != null) capValue.setText(capText(prefs.hourlyCap()));
+        if (modelValue != null) modelValue.setText(Live2DPack.describe(Live2DPack.check(live2dPackDir())));
+        if (noticeValue != null) noticeValue.setText(prefs.noticeEnabled() ? "开" : "关");
+        if (blacklistValue != null) blacklistValue.setText(extraBlacklistCount() + " 个");
+    }
+
+    private int extraBlacklistCount() {
+        String extra = prefs.extraBlacklist();
+        if (extra == null || extra.trim().isEmpty()) return 0;
+        int n = 0;
+        for (String p : extra.split("[,\\s]+")) if (!p.trim().isEmpty()) n++;
+        return n;
     }
 
     private View buildBlacklistCard() {
