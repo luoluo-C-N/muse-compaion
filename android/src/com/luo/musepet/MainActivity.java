@@ -30,6 +30,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -187,14 +190,17 @@ public class MainActivity extends Activity {
         View memoryPage = buildMemoryPage();
         View tasksPage = buildTasksPage();
         View herPage = buildHerPage();
+        View porchPage = buildPorchPage();
         pages.put("home", homePage);
         pages.put("memory", memoryPage);
         pages.put("tasks", tasksPage);
         pages.put("her", herPage);
+        pages.put("porch", porchPage);
         content.addView(homePage);
         content.addView(memoryPage);
         content.addView(tasksPage);
         content.addView(herPage);
+        content.addView(porchPage);
         root.addView(content);
         root.addView(buildTabBar());
 
@@ -212,8 +218,8 @@ public class MainActivity extends Activity {
         bar.setBackgroundColor(0xFFFFFBFD);
         bar.setPadding(dp(10), dp(6), dp(10), dp(8));
         String[][] tabs = {{"home", "小屋"}, {"memory", "记忆"},
-                {"tasks", "交代"}, {"her", "她"}};
-        int[] tabKinds = {IconView.HOME, IconView.BOOK, IconView.BELL, IconView.PERSON};
+                {"tasks", "交代"}, {"porch", "门廊"}, {"her", "她"}};
+        int[] tabKinds = {IconView.HOME, IconView.BOOK, IconView.BELL, IconView.HEART, IconView.PERSON};
         for (int i = 0; i < tabs.length; i++) {
             String[] t = tabs[i];
             LinearLayout tab = new LinearLayout(this);
@@ -272,6 +278,8 @@ public class MainActivity extends Activity {
             refreshMemories();
         } else if ("tasks".equals(name)) {
             renderTasks();
+        } else if ("porch".equals(name)) {
+            renderPostcards();
         } else if ("her".equals(name)) {
             refreshStatus();
         }
@@ -1332,6 +1340,272 @@ public class MainActivity extends Activity {
         }, c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE), true).show();
     }
 
+    // ---------- 门廊（离线明信片） ----------
+
+    private EditText porchName, porchLine, porchTags, porchImport;
+    private TextView porchCode, porchListHint;
+    private LinearLayout porchList;
+
+    private View buildPorchPage() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(18), dp(20), dp(28));
+        scroll.addView(root);
+        root.addView(text("门廊", 28, 0xFF4A3A75, true));
+        TextView sub = text("离线明信片：不联网、不经过任何服务器，把名片编成一段口令，朋友复制过去就能看。", 14, 0xFF9A86C8, false);
+        sub.setPadding(0, dp(4), 0, 0);
+        root.addView(sub);
+
+        LinearLayout card1 = card();
+        card1.addView(sectionTitle("外出名片"));
+        porchName = field(prefs.cardName(), "她的名字");
+        porchLine = field(prefs.cardLine(), "一句话");
+        porchTags = field(prefs.cardTags(), "标签，用逗号隔开（最多3个）");
+        card1.addView(porchName);
+        card1.addView(porchLine);
+        card1.addView(porchTags);
+        Button gen = button("生成口令", 0xFFB79CED, Color.WHITE);
+        gen.setOnClickListener(v -> makePostcardCode());
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        glp.topMargin = dp(8);
+        card1.addView(gen, glp);
+        porchCode = text("", 11, 0xFF6B5B95, false);
+        porchCode.setPadding(dp(10), dp(8), dp(10), dp(8));
+        porchCode.setBackground(rounded(0xFFFFF3F7, 12));
+        porchCode.setTextIsSelectable(true);
+        porchCode.setVisibility(View.GONE);
+        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clp2.topMargin = dp(8);
+        porchCode.setLayoutParams(clp2);
+        card1.addView(porchCode);
+        Button copy = button("复制口令", 0xFFFFF3F7, 0xFF6B5B95);
+        copy.setOnClickListener(v -> {
+            if (porchCode == null || porchCode.getText().toString().isEmpty()) {
+                Toast.makeText(this, "先点「生成口令」", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Muse 明信片", porchCode.getText().toString()));
+                Toast.makeText(this, "口令已复制，发给朋友就行", Toast.LENGTH_SHORT).show();
+            } catch (Exception ignored) {}
+        });
+        LinearLayout.LayoutParams copylp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        copylp.topMargin = dp(8);
+        card1.addView(copy, copylp);
+        root.addView(card1);
+
+        LinearLayout card2 = card();
+        card2.addView(sectionTitle("收朋友的明信片"));
+        porchImport = field("", "把朋友发的口令粘到这里");
+        porchImport.setSingleLine(false);
+        card2.addView(porchImport);
+        Button imp = button("收进手账本", 0xFFB79CED, Color.WHITE);
+        imp.setOnClickListener(v -> importPostcard());
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ilp.topMargin = dp(8);
+        card2.addView(imp, ilp);
+        root.addView(card2);
+
+        LinearLayout card3 = card();
+        card3.addView(sectionTitle("明信片手账本"));
+        porchListHint = text("", 12, 0xFF9A86C8, false);
+        porchListHint.setPadding(0, dp(4), 0, dp(4));
+        card3.addView(porchListHint);
+        porchList = new LinearLayout(this);
+        porchList.setOrientation(LinearLayout.VERTICAL);
+        card3.addView(porchList);
+        root.addView(card3);
+        renderPostcards();
+        return scroll;
+    }
+
+    private EditText field(String value, String hint) {
+        EditText e = new EditText(this);
+        e.setText(value);
+        e.setHint(hint);
+        e.setTextSize(14);
+        e.setHintTextColor(0xFFB8A6C9);
+        e.setTextColor(0xFF333340);
+        e.setSingleLine(true);
+        e.setBackground(sticker(0xFFFFFBFD, 16, 0xFFFFC7DC));
+        e.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        e.setLayoutParams(lp);
+        return e;
+    }
+
+    private void makePostcardCode() {
+        String name = porchName.getText().toString();
+        String line = porchLine.getText().toString();
+        java.util.List<String> tags = new ArrayList<>();
+        for (String t : porchTags.getText().toString().split("[,，\\s]+")) {
+            if (!t.trim().isEmpty()) tags.add(t.trim());
+        }
+        prefs.setCardName(name);
+        prefs.setCardLine(line);
+        prefs.setCardTags(porchTags.getText().toString());
+        Postcard c = Postcard.of(name, line, tags, System.currentTimeMillis());
+        if (c == null) {
+            Toast.makeText(this, "名字不能空着", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String code = c.encode();
+        if (code.isEmpty()) {
+            Toast.makeText(this, "生成失败了，再试一次", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        porchCode.setText(code);
+        porchCode.setVisibility(View.VISIBLE);
+    }
+
+    private void importPostcard() {
+        Postcard c = Postcard.decode(porchImport.getText().toString());
+        if (c == null) {
+            Toast.makeText(this, "这段口令不对，让朋友重新发一次", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.util.List<org.json.JSONObject> list = loadPostcards();
+        for (org.json.JSONObject o : list) {
+            if (c.name.equals(o.optString("name")) && c.at == o.optLong("at")) {
+                Toast.makeText(this, "这张已经收过了", Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("name", c.name);
+            o.put("line", c.line);
+            o.put("tags", new org.json.JSONArray(c.tags));
+            o.put("at", c.at);
+            list.add(0, o);
+            while (list.size() > 60) list.remove(list.size() - 1);
+            savePostcards(list);
+        } catch (Exception ignored) {}
+        porchImport.setText("");
+        renderPostcards();
+        Toast.makeText(this, "收下了 " + c.name + " 的明信片 💜", Toast.LENGTH_SHORT).show();
+    }
+
+    private java.util.List<org.json.JSONObject> loadPostcards() {
+        java.util.List<org.json.JSONObject> list = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(prefs.postcardsJson());
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null) list.add(o);
+            }
+        } catch (Exception ignored) {}
+        return list;
+    }
+
+    private void savePostcards(java.util.List<org.json.JSONObject> list) {
+        JSONArray arr = new JSONArray();
+        for (org.json.JSONObject o : list) arr.put(o);
+        prefs.setPostcardsJson(arr.toString());
+    }
+
+    private void renderPostcards() {
+        if (porchList == null) return;
+        porchList.removeAllViews();
+        java.util.List<org.json.JSONObject> list = loadPostcards();
+        if (list.isEmpty()) {
+            porchListHint.setText("还没有明信片。朋友的「外出名片」口令收进来，会摆在这里。");
+            return;
+        }
+        porchListHint.setText("共 " + list.size() + " 张，只存在这台手机里。");
+        for (int i = 0; i < list.size(); i++) {
+            final int idx = i;
+            org.json.JSONObject o = list.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, 0);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(text(o.optString("name", "?"), 15, 0xFF4A3A75, true));
+            String line = o.optString("line", "");
+            if (!line.isEmpty()) col.addView(text(line, 13, 0xFF6B5B95, false));
+            JSONArray tags = o.optJSONArray("tags");
+            if (tags != null && tags.length() > 0) {
+                StringBuilder sb = new StringBuilder();
+                for (int j = 0; j < tags.length(); j++) {
+                    if (j > 0) sb.append(" · ");
+                    sb.append(tags.optString(j));
+                }
+                TextView tagLine = text(sb.toString(), 11, 0xFFE56AA0, false);
+                tagLine.setPadding(0, dp(2), 0, 0);
+                col.addView(tagLine);
+            }
+            long at = o.optLong("at", 0);
+            if (at > 0) {
+                TextView time = text(relativeTime(at), 10, 0xFFB8A6D9, false);
+                col.addView(time);
+            }
+            row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView del = text("✕", 14, 0xFFE56AA0, true);
+            del.setPadding(dp(10), dp(6), dp(4), dp(6));
+            del.setOnClickListener(v -> {
+                java.util.List<org.json.JSONObject> cur = loadPostcards();
+                if (idx < cur.size()) {
+                    cur.remove(idx);
+                    savePostcards(cur);
+                    renderPostcards();
+                }
+            });
+            row.addView(del);
+            porchList.addView(row);
+            View divider = new View(this);
+            divider.setBackground(rounded(0xFFF1EAFB, 1));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+            dlp.topMargin = dp(8);
+            porchList.addView(divider, dlp);
+        }
+    }
+
+    // ---------- 她的模型（Live2D 模型包位） ----------
+
+    private java.io.File live2dPackDir() {
+        return new java.io.File(new java.io.File(getFilesDir(), "live2d"), "pack");
+    }
+
+    private View buildModelCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("她的模型（Live2D）"));
+        TextView state = text("", 12, 0xFF9A86C8, false);
+        state.setPadding(0, dp(4), 0, dp(6));
+        card.addView(state);
+        TextView where = text("", 11, 0xFFB8A6D9, false);
+        where.setPadding(0, dp(2), 0, 0);
+        card.addView(where);
+        Runnable refresh = () -> {
+            String reason = Live2DPack.check(live2dPackDir());
+            state.setText(Live2DPack.describe(reason));
+            where.setText("目录：" + live2dPackDir().getAbsolutePath()
+                    + "（runtime/ + character/index.json，缺一样就继续用 2D 姿势）");
+            state.setTextColor(reason == null ? 0xFF7ED6A5 : 0xFFE56AA0);
+        };
+        Button check = button("检查一下模型包", 0xFFFFF3F7, 0xFF6B5B95);
+        check.setOnClickListener(v -> {
+            refresh.run();
+            Toast.makeText(this, "检查过了，看上面的状态", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp2.topMargin = dp(8);
+        card.addView(check, lp2);
+        refresh.run();
+        return card;
+    }
+
     // ---------- 她页（设置全家桶） ----------
 
     private View buildHerPage() {
@@ -1361,9 +1635,11 @@ public class MainActivity extends Activity {
         root.addView(buildStatusCard());
         root.addView(buildPermissionCard());
         root.addView(buildModeCard());
+        root.addView(buildModelCard());
+        root.addView(buildVoiceCard());
         root.addView(buildNoticeCard());
         root.addView(buildBlacklistCard());
-        TextView footer = text("Muse 小宠物 v3.0 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
+        TextView footer = text("Muse 小宠物 v3.1 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
@@ -1517,6 +1793,27 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, muted ? "好，我又能说话啦" : "好，我安静一小时 🌙", Toast.LENGTH_SHORT).show();
                 break;
         }
+    }
+
+    /** 让她出声：系统 TTS 本机合成，不联网。默认关。 */
+    private View buildVoiceCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("让她出声"));
+        TextView hint = text("用手机自带的语音把她的话念出来。本机合成、不联网、不发给任何服务；"
+                + "夜里安静、静音和暂停时会自动闭嘴。", 12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(4), 0, dp(6));
+        card.addView(hint);
+        Switch sw = new Switch(this);
+        sw.setText("朗读她说的话");
+        sw.setTextSize(13);
+        sw.setTextColor(0xFF6B5B95);
+        sw.setChecked(prefs.ttsEnabled());
+        sw.setOnCheckedChangeListener((v, checked) -> {
+            prefs.setTtsEnabled(checked);
+            Toast.makeText(this, checked ? "好，以后我说话会念给你听" : "好，我安静打字", Toast.LENGTH_SHORT).show();
+        });
+        card.addView(sw);
+        return card;
     }
 
     private View buildModeCard() {
