@@ -1830,12 +1830,12 @@ public class MainActivity extends Activity {
 
         TextView cardValue = herValueText();
         cardValue.setText(prefs.cardName());
-        root.addView(settingRow("外出名片", "名字 / 一句话 / 标签", cardValue,
+        root.addView(settingRow(IconView.PENCIL, "外出名片", "名字 / 一句话 / 标签", cardValue,
                 () -> showCardDialog("外出名片", buildCardEditor())));
 
         TextView importValue = herValueText();
         importValue.setText("粘贴口令");
-        root.addView(settingRow("收朋友的明信片", "把朋友发的口令粘进来，收进手账本", importValue,
+        root.addView(settingRow(IconView.SEND, "收朋友的明信片", "把朋友发的口令粘进来，收进手账本", importValue,
                 () -> showCardDialog("收朋友的明信片", buildImportCard())));
 
         LinearLayout card3 = card();
@@ -2134,37 +2134,38 @@ public class MainActivity extends Activity {
         herCol.addView(intimacyLine);
         herHead.addView(herCol);
         root.addView(herHead);
+        root.addView(buildShortcutBar());
         root.addView(groupLabel("连接与权限"));
         root.addView(buildStatusCard());
         root.addView(buildPermissionCard());
         root.addView(groupLabel("陪伴"));
         root.addView(buildModeCard());
         capValue = herValueText();
-        root.addView(settingRow("每小时最多说几句", "跟着档位，或者自己定", capValue,
+        root.addView(settingRow(IconView.CLOCK, "每小时最多说几句", "跟着档位，或者自己定", capValue,
                 () -> { showCardDialog("每小时最多说几句", buildHourlyCapCard()); refreshHerValues(); }));
         root.addView(groupLabel("她"));
         modelValue = herValueText();
-        root.addView(settingRow("她的模型（Live2D）", "模型包位", modelValue,
+        root.addView(settingRow(IconView.HOME, "她的模型（Live2D）", "模型包位", modelValue,
                 () -> { showCardDialog("她的模型（Live2D）", buildModelCard()); refreshHerValues(); }));
         voiceValue = herValueText();
-        root.addView(settingRow("她的声音", "手机自带 / 在线 TTS", voiceValue,
+        root.addView(settingRow(IconView.MUSIC, "她的声音", "手机自带 / 在线 TTS", voiceValue,
                 () -> { showCardDialog("她的声音", buildVoiceCard()); refreshHerValues(); }));
         themeValue = herValueText();
-        root.addView(settingRow("小屋外观", "配色 / 背景图", themeValue,
+        root.addView(settingRow(IconView.PALETTE, "小屋外观", "配色 / 背景图", themeValue,
                 () -> { showCardDialog("小屋外观", buildThemeCard()); refreshHerValues(); }));
         noticeValue = herValueText();
-        root.addView(settingRow("通知留意", "默认关，逐 App 不看 / 只提醒 / 看内容", noticeValue,
+        root.addView(settingRow(IconView.BELL, "通知留意", "默认关，逐 App 不看 / 只提醒 / 看内容", noticeValue,
                 () -> { showCardDialog("通知留意", buildNoticeCard()); refreshHerValues(); }));
         blacklistValue = herValueText();
-        root.addView(settingRow("不看这些应用", "银行/支付默认不看，可自己加", blacklistValue,
+        root.addView(settingRow(IconView.EYE, "不看这些应用", "银行/支付默认不看，可自己加", blacklistValue,
                 () -> { showCardDialog("不看这些应用", buildBlacklistCard()); refreshHerValues(); }));
         TextView assistValue = herValueText();
         assistValue.setText("去设置");
-        root.addView(settingRow("系统数字助理", "用助理手势唤起小屋", assistValue,
+        root.addView(settingRow(IconView.SEND, "系统数字助理", "用助理手势唤起小屋", assistValue,
                 () -> showCardDialog("系统数字助理", buildAssistantCard())));
         TextView projValue = herValueText();
         projValue.setText("实验");
-        root.addView(settingRow("录屏备用采集", "无障碍截图不可用时", projValue,
+        root.addView(settingRow(IconView.EYE, "录屏备用采集", "无障碍截图不可用时", projValue,
                 () -> showCardDialog("录屏备用采集", buildProjectionCard())));
         refreshHerValues();
         TextView footer = text("Muse 小宠物 v3.8 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, pal.inkFaint, false);
@@ -2175,13 +2176,52 @@ public class MainActivity extends Activity {
     }
 
 
+    /** 顶部快捷入口（参考实现：一张圆角卡里横排 5 个图标 + 标签）。 */
+    private View buildShortcutBar() {
+        LinearLayout bar = card();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        bar.addView(row);
+        String[][] items = {
+                {"聊天记录", String.valueOf(IconView.CLOCK), "chat"},
+                {"陪你看屏幕", String.valueOf(IconView.EYE), "screen"},
+                {"她的声音", String.valueOf(IconView.MUSIC), "voice"},
+                {"小屋外观", String.valueOf(IconView.PALETTE), "theme"},
+                {"记忆", String.valueOf(IconView.BOOK), "memory"},
+        };
+        for (String[] it : items) {
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(dp(2), dp(6), dp(2), dp(4));
+            item.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            IconView icon = new IconView(this, Integer.parseInt(it[1]), pal.inkMuted);
+            item.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            TextView label = text(it[0], 11, pal.inkMuted, false);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(0, dp(4), 0, 0);
+            item.addView(label);
+            item.setContentDescription(it[0]);
+            item.setOnClickListener(v -> {
+                if ("chat".equals(it[2])) switchTab("home");
+                else if ("memory".equals(it[2])) switchTab("memory");
+                else if ("screen".equals(it[2])) showCardDialog("陪你看屏幕", buildModeCard());
+                else if ("voice".equals(it[2])) showCardDialog("她的声音", buildVoiceCard());
+                else if ("theme".equals(it[2])) showCardDialog("小屋外观", buildThemeCard());
+            });
+            row.addView(item);
+        }
+        return bar;
+    }
+
     private View buildPermissionCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("连接与权限"));
-        card.addView(settingRow("长期配对码", "换手机 / 重装时用它回来", herValueText(),
+        card.addView(settingRow(IconView.PENCIL, "长期配对码", "换手机 / 重装时用它回来", herValueText(),
                 () -> showLongtermDialog()));
         sizeValue = herValueText();
-        card.addView(settingRow("悬浮小人大小", "小 / 中 / 大", sizeValue,
+        card.addView(settingRow(IconView.PERSON, "悬浮小人大小", "小 / 中 / 大", sizeValue,
                 () -> showSizeDialog()));
         codeView = text("", 19, pal.accent, true);
         codeView.setGravity(Gravity.CENTER);
@@ -2264,17 +2304,17 @@ public class MainActivity extends Activity {
         LinearLayout card = card();
         card.addView(sectionTitle("她一直在这"));
         String[][] rows = {
-                {"pair", "和 Muse 配对", "配对后她才能陪你看屏"},
-                {"a11y", "无障碍", "开着她才能看见画面"},
-                {"battery", "电池白名单", "防止系统把她杀掉"},
-                {"watch", "陪看", "陪看中 / 已暂停"},
-                {"mute", "安静", "安静一小时"},
+                {"pair", "和 Muse 配对", "配对后她才能陪你看屏", String.valueOf(IconView.HEART)},
+                {"a11y", "无障碍", "开着她才能看见画面", String.valueOf(IconView.EYE)},
+                {"battery", "电池白名单", "防止系统把她杀掉", String.valueOf(IconView.BELL)},
+                {"watch", "陪看", "陪看中 / 已暂停", String.valueOf(IconView.EYE)},
+                {"mute", "安静", "安静一小时", String.valueOf(IconView.MOON)},
         };
         for (String[] r : rows) {
             TextView value = text("", 13, pal.textMuted, false);
             value.setPadding(dp(8), 0, dp(2), 0);
             statusChips.put(r[0], value);
-            card.addView(settingRow(r[1], r[2], value, () -> onStatusChip(r[0])));
+            card.addView(settingRow(Integer.parseInt(r[3]), r[1], r[2], value, () -> onStatusChip(r[0])));
         }
         statsLine = text("观测记录加载中…", 12, pal.textMuted, false);
         statsLine.setPadding(0, dp(10), 0, 0);
@@ -2484,11 +2524,22 @@ public class MainActivity extends Activity {
 
     /** 参考实现那种设置行：左标题+灰副标，右值/勾，行高 64dp。 */
     private LinearLayout settingRow(String title, String subtitle, View right, Runnable onClick) {
+        return settingRow(0, title, subtitle, right, onClick);
+    }
+
+    /** 带左侧线条图标的设置行（参考实现：32dp 图标位 + 标题/副标 + 右侧值/箭头）。 */
+    private LinearLayout settingRow(int iconKind, String title, String subtitle, View right, Runnable onClick) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(64));
         row.setPadding(dp(4), dp(8), dp(4), dp(8));
+        if (iconKind > 0) {
+            IconView iv = new IconView(this, iconKind, pal.inkMuted);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            ilp.rightMargin = dp(14);
+            row.addView(iv, ilp);
+        }
         try {
             android.util.TypedValue tv = new android.util.TypedValue();
             if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
@@ -2506,7 +2557,13 @@ public class MainActivity extends Activity {
             col.addView(st);
         }
         row.addView(col);
-        if (right != null) row.addView(right);
+        if (right != null) {
+            row.addView(right);
+        } else if (onClick != null) {
+            TextView chev = text("›", 20, pal.inkFaint, false);
+            chev.setPadding(dp(6), 0, 0, 0);
+            row.addView(chev);
+        }
         if (onClick != null) row.setOnClickListener(v -> onClick.run());
         return row;
     }
@@ -2524,7 +2581,7 @@ public class MainActivity extends Activity {
             mark.setPadding(dp(8), 0, dp(4), 0);
             modeMarks.put(m[0], mark);
             final String key = m[0];
-            card.addView(settingRow(m[1], m[2], mark, () -> {
+            card.addView(settingRow(IconView.SMILE, m[1], m[2], mark, () -> {
                 prefs.setMode(key);
                 Api.postState(prefs, PetService.isRunning());
                 refreshStatus();
@@ -2541,7 +2598,7 @@ public class MainActivity extends Activity {
             Api.postState(prefs, PetService.isRunning());
             refreshStatus();
         });
-        card.addView(settingRow("夜间安静", "23:00–07:00 她小声陪你", nightSwitch, null));
+        card.addView(settingRow(IconView.MOON, "夜间安静", "23:00–07:00 她小声陪你", nightSwitch, null));
         Switch recordSwitch = museSwitch();
         recordSwitch.setChecked(prefs.recordOnly());
         recordSwitch.setOnCheckedChangeListener((v, checked) -> {
@@ -2549,7 +2606,7 @@ public class MainActivity extends Activity {
             Api.postState(prefs, PetService.isRunning());
             refreshStatus();
         });
-        card.addView(settingRow("只记不说", "安静陪着，不冒泡", recordSwitch, null));
+        card.addView(settingRow(IconView.CHAT, "只记不说", "安静陪着，不冒泡", recordSwitch, null));
         TextView cmdHint = text("小贴士：在聊天里回我「别看了」「安静一会儿」「继续看」「话多一点」，我会立刻照做。聊天记录也在 Muse 的「邪王真眼陪看记录」空间里。密码、银行、支付页面我会自动跳过不看。", 12, pal.textMuted, false);
         cmdHint.setPadding(0, dp(10), 0, 0);
         card.addView(cmdHint);
