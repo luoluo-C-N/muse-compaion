@@ -88,6 +88,7 @@ public class MainActivity extends Activity {
     private EditText blackEdit;
     private final java.util.Map<String, TextView> statusChips = new java.util.HashMap<>();
     private final java.util.Map<String, Button> modeChips = new java.util.HashMap<>();
+    private final java.util.Map<String, TextView> modeMarks = new java.util.HashMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private volatile boolean pairing = false;
 
@@ -2370,38 +2371,51 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    /** 参考实现那种设置行：左标题+灰副标，右值/勾，行高 64dp。 */
+    private LinearLayout settingRow(String title, String subtitle, View right, Runnable onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(64));
+        row.setPadding(dp(4), dp(8), dp(4), dp(8));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(text(title, 15, 0xFF4A3A75, false));
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView st = text(subtitle, 12, 0xFF9A86C8, false);
+            st.setPadding(0, dp(2), 0, 0);
+            col.addView(st);
+        }
+        row.addView(col);
+        if (right != null) row.addView(right);
+        if (onClick != null) row.setOnClickListener(v -> onClick.run());
+        return row;
+    }
+
     private View buildModeCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("陪你看屏幕"));
         String[][] modes = {
-                {"quiet", "🌙 安静\n60 秒看一眼"}, {"daily", "🌸 日常\n30 秒看一眼"},
-                {"roast", "💜 吐槽\n15 秒看一眼"}, {"together", "👁 一起看\n8 秒看一眼"},
+                {"quiet", "安静", "60 秒看一眼"}, {"daily", "日常", "30 秒看一眼"},
+                {"roast", "吐槽", "15 秒看一眼"}, {"together", "一起看", "8 秒看一眼"},
         };
-        for (int row = 0; row < 2; row++) {
-            LinearLayout r = new LinearLayout(this);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            for (int col = 0; col < 2; col++) {
-                String[] m = modes[row * 2 + col];
-                Button chip = new Button(this);
-                chip.setText(m[1]);
-                chip.setTextSize(13);
-                chip.setPadding(dp(8), dp(8), dp(8), dp(8));
-                chip.setMinHeight(dp(52));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lp.topMargin = dp(8);
-                if (col == 1) lp.leftMargin = dp(8);
-                chip.setLayoutParams(lp);
-                chip.setOnClickListener(v -> {
-                    prefs.setMode(m[0]);
-                    Api.postState(prefs, PetService.isRunning());
-                    refreshStatus();
-                    Toast.makeText(this, "档位已切换", Toast.LENGTH_SHORT).show();
-                });
-                modeChips.put(m[0], chip);
-                r.addView(chip);
-            }
-            card.addView(r);
+        modeMarks.clear();
+        for (String[] m : modes) {
+            TextView mark = text(prefs.mode().equals(m[0]) ? "✓" : "", 16, 0xFFB79CED, true);
+            mark.setPadding(dp(8), 0, dp(4), 0);
+            modeMarks.put(m[0], mark);
+            final String key = m[0];
+            card.addView(settingRow(m[1], m[2], mark, () -> {
+                prefs.setMode(key);
+                Api.postState(prefs, PetService.isRunning());
+                refreshStatus();
+                for (java.util.Map.Entry<String, TextView> e : modeMarks.entrySet()) {
+                    e.getValue().setText(e.getKey().equals(key) ? "✓" : "");
+                }
+                Toast.makeText(this, "档位已切换", Toast.LENGTH_SHORT).show();
+            }));
         }
         Switch nightSwitch = museSwitch();
         nightSwitch.setText("夜间安静 · 23:00–07:00 她小声陪你");
@@ -3255,11 +3269,8 @@ public class MainActivity extends Activity {
         long muteLeft = prefs.mutedUntil() - System.currentTimeMillis();
         setChip("mute", muted ? "🌙 静音" + (muteLeft / 60000 + 1) + "分" : "🌙 没静音", !muted);
 
-        for (java.util.Map.Entry<String, Button> e : modeChips.entrySet()) {
-            boolean active = e.getKey().equals(prefs.mode());
-            e.getValue().setTextColor(active ? Color.WHITE : 0xFF5B4A8A);
-            e.getValue().setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16,
-                    active ? 0xFFE56AA0 : 0xFFFFC7DC));
+        for (java.util.Map.Entry<String, TextView> e : modeMarks.entrySet()) {
+            e.getValue().setText(e.getKey().equals(prefs.mode()) ? "✓" : "");
         }
 
         setPetSprite(paused || muted || night ? R.drawable.pet_sleep : R.drawable.pet_idle);
