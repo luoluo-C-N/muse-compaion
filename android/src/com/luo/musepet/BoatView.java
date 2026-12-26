@@ -28,6 +28,13 @@ public class BoatView extends View {
         wave.setColor(0xFFE7DBFF);
     }
 
+    /** 跟随主题：船身用强调色，水波用弱化色，暗色下才不会突然冒出一块粉。 */
+    public void setColors(int hull, int water) {
+        line.setColor(hull);
+        wave.setColor(water);
+        invalidate();
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         float w = getWidth();

@@ -1,0 +1,13 @@
+{
+	"Version": 3,
+	"FileReferences": {
+		"Moc": "rikka.moc3",
+		"Textures": ["rikka.1024/texture_00.png"],
+		"Physics": "rikka.physics3.json",
+		"DisplayInfo": "rikka.cdi3.json"
+	},
+	"Groups": [
+		{ "Target": "Parameter", "Name": "LipSync", "Ids": ["ParamMouthOpenY"] },
+		{ "Target": "Parameter", "Name": "EyeBlink", "Ids": ["ParamEyeLOpen", "ParamEyeROpen"] }
+	]
+}
