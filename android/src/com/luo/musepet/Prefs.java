@@ -53,6 +53,25 @@ public class Prefs {
     public int intimacy() { return sp.getInt("intimacy", 0); }
     public void addIntimacy(int n) { sp.edit().putInt("intimacy", Math.max(0, Math.min(9999, intimacy() + n))).apply(); }
 
+    /** 门廊黑名单：按名字屏蔽某人的明信片（只存本机）。 */
+    public String blockedNames() { return sp.getString("blocked_names", ""); }
+    public void setBlockedNames(String v) { sp.edit().putString("blocked_names", v).apply(); }
+    public boolean isBlocked(String name) {
+        if (name == null || name.isEmpty()) return false;
+        for (String n : blockedNames().split("[,\n]")) if (n.trim().equals(name)) return true;
+        return false;
+    }
+    public void blockName(String name) {
+        if (name == null || name.isEmpty() || isBlocked(name)) return;
+        String cur = blockedNames();
+        setBlockedNames(cur.isEmpty() ? name : cur + "," + name);
+    }
+    public void unblockName(String name) {
+        java.util.List<String> keep = new java.util.ArrayList<>();
+        for (String n : blockedNames().split("[,\n]")) if (!n.trim().isEmpty() && !n.trim().equals(name)) keep.add(n.trim());
+        setBlockedNames(String.join(",", keep));
+    }
+
     public boolean nightQuiet() { return sp.getBoolean("night_quiet", true); }
     public void setNightQuiet(boolean v) { sp.edit().putBoolean("night_quiet", v).apply(); }
 

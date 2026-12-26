@@ -1642,6 +1642,10 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "这段口令不对，让朋友重新发一次", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (prefs.isBlocked(c.name)) {
+            Toast.makeText(this, "你屏蔽了「" + c.name + "」，这张就不收了", Toast.LENGTH_SHORT).show();
+            return;
+        }
         java.util.List<org.json.JSONObject> list = loadPostcards();
         for (org.json.JSONObject o : list) {
             if (c.name.equals(o.optString("name")) && c.at == o.optLong("at")) {
@@ -1720,6 +1724,18 @@ public class MainActivity extends Activity {
                 col.addView(time);
             }
             row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            final String who = o.optString("name", "");
+            TextView block = text("🚫", 13, 0xFFB8A6D9, true);
+            block.setPadding(dp(8), dp(6), dp(2), dp(6));
+            block.setOnClickListener(v -> {
+                prefs.blockName(who);
+                java.util.List<org.json.JSONObject> cur = loadPostcards();
+                cur.removeIf(x -> who.equals(x.optString("name", "")));
+                savePostcards(cur);
+                renderPostcards();
+                Toast.makeText(this, "屏蔽了「" + who + "」，他的明信片都不收了", Toast.LENGTH_SHORT).show();
+            });
+            row.addView(block);
             TextView del = text("✕", 14, 0xFFE56AA0, true);
             del.setPadding(dp(10), dp(6), dp(4), dp(6));
             del.setOnClickListener(v -> {
@@ -1738,6 +1754,35 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
             dlp.topMargin = dp(8);
             porchList.addView(divider, dlp);
+        }
+        // 已屏蔽名单：显示出来，点一下就解除
+        String blocked = prefs.blockedNames();
+        if (blocked != null && !blocked.trim().isEmpty()) {
+            LinearLayout blockRow = new LinearLayout(this);
+            blockRow.setOrientation(LinearLayout.VERTICAL);
+            blockRow.setPadding(0, dp(10), 0, 0);
+            blockRow.addView(text("已屏蔽的人（点名字解除）", 12, 0xFF9A86C8, true));
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+            chips.setPadding(0, dp(6), 0, 0);
+            for (String n : blocked.split("[,\n]")) {
+                final String name = n.trim();
+                if (name.isEmpty()) continue;
+                TextView chip = text(name + " ✕", 12, 0xFFE56AA0, true);
+                chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+                chip.setBackground(rounded(0xFFFFF3F7, 14));
+                chip.setOnClickListener(v -> {
+                    prefs.unblockName(name);
+                    renderPostcards();
+                    Toast.makeText(this, "解除对「" + name + "」的屏蔽了", Toast.LENGTH_SHORT).show();
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                clp.rightMargin = dp(6);
+                chips.addView(chip, clp);
+            }
+            blockRow.addView(chips);
+            porchList.addView(blockRow);
         }
     }
 
