@@ -79,6 +79,16 @@ public class Prefs {
     public String noticeSeen() { return sp.getString("notice_seen", "[]"); }
     public void setNoticeSeen(String v) { sp.edit().putString("notice_seen", v).apply(); }
 
+    // ---- 门廊：外出名片与明信片手账（都只存在本机）----
+    public String cardName() { return sp.getString("card_name", "Muse"); }
+    public void setCardName(String v) { sp.edit().putString("card_name", v).apply(); }
+    public String cardLine() { return sp.getString("card_line", "陪你看屏幕的那只"); }
+    public void setCardLine(String v) { sp.edit().putString("card_line", v).apply(); }
+    public String cardTags() { return sp.getString("card_tags", ""); }
+    public void setCardTags(String v) { sp.edit().putString("card_tags", v).apply(); }
+    public String postcardsJson() { return sp.getString("postcards", "[]"); }
+    public void setPostcardsJson(String v) { sp.edit().putString("postcards", v).apply(); }
+
     public String tasksJson() { return sp.getString("tasks", "[]"); }
     public void setTasksJson(String v) { sp.edit().putString("tasks", v).apply(); }
 

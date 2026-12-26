@@ -72,6 +72,34 @@ node --test server/test/server.test.js
 
 边界：需要系统「通知使用权」（可在系统设置随时撤回）；**银行/支付类与自身应用永不看**；锁屏、暂停陪看时不看；同一 App 20 秒内最多递一次；**含验证码/密码/长卡号等秘密文本的通知整条不递，常驻通知与分组摘要不递**；标题与正文到服务端后**只放内存、10 分钟过期、上限 20 条**，不写 `history`、不进记忆、不落 `state.json`。设置页只保留「最近来过通知的 App 名单」（包名 + 显示名）。
 
+## 门廊：离线明信片
+
+「门廊」页不联网、不经过任何服务器：
+
+- **外出名片**：名字 / 一句话 / 标签（最多 3 个），存在本机。
+- **生成口令**：把名片编成一段 `MPC1.<base64>` 口令，点「复制口令」发给朋友。
+- **收明信片**：把朋友的口令粘进来，就摆进**明信片手账本**（最多 60 张，可单张删）。
+- 口令自带校验位，篡改或截断会直接判为无效；字段有长度上限（名字 24 字、一句话 60 字、标签 12 字），换行会被压成空格。
+- 明信片和名片都**只存在这台手机**，没有转发、没有上报。
+
+编解码在 `Postcard` 里，纯逻辑、不依赖 Android，可以直接单测。
+
+## 她的模型（Live2D 模型包位）
+
+理想形态是让六花用 Live2D 模型动起来。参考实现的做法是 **WebView + Cubism Web SDK**，包结构固定：
+
+```
+live2d/pack/runtime/live2dcubismcore.min.js
+live2d/pack/runtime/cubism-framework.js
+live2d/pack/runtime/shaders/...
+live2d/pack/character/index.json      {"schema":1,"name":...,"model":"xxx.model3.json"}
+live2d/pack/character/<model 文件与纹理>
+```
+
+目录在「她」页写明（`getFilesDir()/live2d/pack`）。`Live2DPack` 会逐项校验：缺运行时、缺 `index.json`、`index.json` 内容不对、指到的模型文件不存在，都会给出具体原因。
+
+**没有可用模型包时，一律继续用 2D 姿势图**，不会影响陪看。注意：模型与 Cubism 运行时受 Live2D 官方授权条款约束，不随本仓库分发，需要自备。
+
 ## 安全与运维要点
 
 - **管理接口双重把关**：`/admin/*` 要求本机直连，且请求里不能出现任何转发头（`cf-connecting-ip` / `x-forwarded-for` / `x-real-ip` / `forwarded` / `via` 等）。换反向代理时也不会漏判成管理员。
