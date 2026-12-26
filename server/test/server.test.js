@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, SALIENCE_MIN, BUSY_SALIENCE } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -121,4 +121,65 @@ test('忙时只有够份量（≥0.85）才打扰', () => {
   assert.equal(urgentFor(0.8), false);
   assert.equal(urgentFor(0.85), true);
   assert.equal(urgentFor(0.9), true);
+});
+
+// ---- 通知留意：只提醒 / 按 App 看内容 ----
+test('通知没有包名一律拒收', () => {
+  assert.equal(normalizeNotice({}), null);
+  assert.equal(normalizeNotice({ pkg: '' }), null);
+  assert.equal(normalizeNotice(null), null);
+});
+
+test('默认是只提醒，而且不带任何内容字段', () => {
+  const n = normalizeNotice({ pkg: 'com.example.im', app_name: '微信', title: '你好', text: '在吗' });
+  assert.equal(n.level, 'remind');
+  assert.equal(n.text, undefined);   // 只提醒档不会把内容带上来
+  assert.equal(n.title, undefined);
+  assert.equal(n.pkg, 'com.example.im');
+});
+
+test('看内容档才带标题与正文，并且有长度上限', () => {
+  const long = 'x'.repeat(500);
+  const n = normalizeNotice({ pkg: 'com.example.im', level: 'content', title: long, text: long });
+  assert.equal(n.level, 'content');
+  assert.equal(n.title.length, 120);
+  assert.equal(n.text.length, 300);
+});
+
+test('未知的 level 回落到只提醒', () => {
+  assert.equal(normalizeNotice({ pkg: 'a.b', level: 'everything' }).level, 'remind');
+});
+
+test('通知队列 TTL 是 10 分钟', () => {
+  assert.equal(NOTICE_TTL_MS, 600000);
+});
+
+// ---- 她记得的事（长期记忆）----
+test('记忆内容做空白归一，空的不收', () => {
+  assert.equal(normalizeMemoryText('  她今天  打通了那个关卡 '), '她今天 打通了那个关卡');
+  assert.equal(normalizeMemoryText(''), null);
+  assert.equal(normalizeMemoryText('   '), null);
+  assert.equal(normalizeMemoryText(null), null);
+  assert.equal(normalizeMemoryText(undefined), null);
+});
+
+test('记忆单条有长度上限', () => {
+  assert.equal(normalizeMemoryText('x'.repeat(400)).length, MEMORY_TEXT_MAX);
+  assert.equal(MEMORY_TEXT_MAX, 200);
+});
+
+test('记忆条数超出上限时丢最老的', () => {
+  let list = [];
+  for (let i = 1; i <= MEMORY_MAX_ITEMS + 5; i++) pushMemory(list, i, '第' + i + '条', i);
+  assert.equal(list.length, MEMORY_MAX_ITEMS);
+  assert.equal(list[0].id, 6);
+  assert.equal(list[list.length - 1].id, MEMORY_MAX_ITEMS + 5);
+});
+
+test('pushMemory 返回带 id 的条目', () => {
+  const list = [];
+  const item = pushMemory(list, 7, '她记得主人怕打雷', 123);
+  assert.equal(item.id, 7);
+  assert.equal(item.text, '她记得主人怕打雷');
+  assert.equal(item.at, 123);
 });

@@ -54,6 +54,31 @@ public class Prefs {
     }
     public boolean isNightQuietNow() { return nightQuiet() && !"quiet".equals(mode()) && "quiet".equals(effectiveMode()); }
 
+    // ---- 通知留意：默认全关、名单为空 ----
+    public boolean noticeEnabled() { return sp.getBoolean("notice_enabled", false); }
+    public void setNoticeEnabled(boolean v) { sp.edit().putBoolean("notice_enabled", v).apply(); }
+
+    /** 每个 App 的档位：off / remind（只提醒）/ content（看内容），存成紧凑 JSON。 */
+    public String noticeMap() { return sp.getString("notice_map", "{}"); }
+    private void setNoticeMap(String v) { sp.edit().putString("notice_map", v).apply(); }
+
+    public String noticeLevel(String pkg) {
+        try { return new org.json.JSONObject(noticeMap()).optString(pkg, "off"); }
+        catch (Exception e) { return "off"; }
+    }
+
+    public void setNoticeLevel(String pkg, String level) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(noticeMap());
+            if ("off".equals(level)) o.remove(pkg); else o.put(pkg, level);
+            setNoticeMap(o.toString());
+        } catch (Exception ignored) {}
+    }
+
+    /** 最近来过通知的 App（只有包名与显示名，不含任何内容），给设置页挑选用。 */
+    public String noticeSeen() { return sp.getString("notice_seen", "[]"); }
+    public void setNoticeSeen(String v) { sp.edit().putString("notice_seen", v).apply(); }
+
     public String tasksJson() { return sp.getString("tasks", "[]"); }
     public void setTasksJson(String v) { sp.edit().putString("tasks", v).apply(); }
 

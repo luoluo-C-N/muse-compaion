@@ -1325,12 +1325,11 @@ public class PetService extends AccessibilityService {
         return false;
     }
 
-    /** 判断当前页面是否包含不该看的内容。一律“失败即跳过”：出错、扫不完、拿不到根节点都当成敏感页。 */
     private boolean hasSensitiveNode() {
         try {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root == null) return true;      // 拿不到窗口内容就不要猜，直接跳过
-            int[] budget = {400};               // 节点扫描预算，防卡顿
+            int[] budget = {400}; // 节点扫描预算，防卡顿
             boolean found = scanSensitive(root, 0, budget);
             root.recycle();
             if (!found && budget[0] <= 0) return true; // 预算用完=没扫完，保守跳过
