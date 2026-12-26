@@ -1456,6 +1456,7 @@ public class MainActivity extends Activity {
         add.setOnClickListener(v -> addTask());
         inputRow.addView(add);
         root.addView(inputRow);
+        root.addView(groupLabel("我交代的"));
 
         taskList = new LinearLayout(this);
         taskList.setOrientation(LinearLayout.VERTICAL);
@@ -1697,31 +1698,21 @@ public class MainActivity extends Activity {
     private TextView porchCode, porchListHint;
     private LinearLayout porchList;
 
-    private View buildPorchPage() {
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(18), dp(20), dp(28));
-        scroll.addView(root);
-        root.addView(text("门廊", 28, 0xFF4A3A75, true));
-        TextView sub = text("离线明信片：不联网、不经过任何服务器，把名片编成一段口令，朋友复制过去就能看。", 14, 0xFF9A86C8, false);
-        sub.setPadding(0, dp(4), 0, 0);
-        root.addView(sub);
-
-        LinearLayout card1 = card();
-        card1.addView(sectionTitle("外出名片"));
+    private View buildCardEditor() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("外出名片"));
         porchName = field(prefs.cardName(), "她的名字");
         porchLine = field(prefs.cardLine(), "一句话");
         porchTags = field(prefs.cardTags(), "标签，用逗号隔开（最多3个）");
-        card1.addView(porchName);
-        card1.addView(porchLine);
-        card1.addView(porchTags);
+        card.addView(porchName);
+        card.addView(porchLine);
+        card.addView(porchTags);
         Button gen = button("生成口令", 0xFFB79CED, Color.WHITE);
         gen.setOnClickListener(v -> makePostcardCode());
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         glp.topMargin = dp(8);
-        card1.addView(gen, glp);
+        card.addView(gen, glp);
         porchCode = text("", 11, 0xFF6B5B95, false);
         porchCode.setPadding(dp(10), dp(8), dp(10), dp(8));
         porchCode.setBackground(rounded(0xFFFFF3F7, 12));
@@ -1731,7 +1722,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         clp2.topMargin = dp(8);
         porchCode.setLayoutParams(clp2);
-        card1.addView(porchCode);
+        card.addView(porchCode);
         Button copy = button("复制口令", 0xFFFFF3F7, 0xFF6B5B95);
         copy.setOnClickListener(v -> {
             if (porchCode == null || porchCode.getText().toString().isEmpty()) {
@@ -1747,8 +1738,25 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams copylp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         copylp.topMargin = dp(8);
-        card1.addView(copy, copylp);
-        root.addView(card1);
+        card.addView(copy, copylp);
+        return card;
+    }
+
+    private View buildPorchPage() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(18), dp(20), dp(28));
+        scroll.addView(root);
+        root.addView(text("门廊", 28, 0xFF4A3A75, true));
+        TextView sub = text("离线明信片：不联网、不经过任何服务器，把名片编成一段口令，朋友复制过去就能看。", 14, 0xFF9A86C8, false);
+        sub.setPadding(0, dp(4), 0, 0);
+        root.addView(sub);
+
+        TextView cardValue = herValueText();
+        cardValue.setText(prefs.cardName());
+        root.addView(settingRow("外出名片", "名字 / 一句话 / 标签", cardValue,
+                () -> showCardDialog("外出名片", buildCardEditor())));
 
         TextView importValue = herValueText();
         importValue.setText("粘贴口令");
