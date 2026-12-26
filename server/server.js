@@ -179,6 +179,14 @@ function normalizeMemoryText(v){
   if (!t) return null;
   return t.length > MEMORY_TEXT_MAX ? t.slice(0, MEMORY_TEXT_MAX) : t;
 }
+// 改一条记忆的正文；id 必须存在，正文按同样规则归一，空的不收。
+function updateMemory(list, id, text){
+  if (!Array.isArray(list) || typeof id !== 'number') return false;
+  const t = normalizeMemoryText(text);
+  if (!t) return false;
+  for (const m of list) if (m.id === id) { m.text = t; return true; }
+  return false;
+}
 function pushMemory(list, id, text, at){
   const item = { id, text, at };
   list.push(item);
@@ -422,6 +430,13 @@ const server = http.createServer(async (req, res) => {
         const limit = Math.min(MEMORY_MAX_ITEMS, Math.max(1, Number(url.searchParams.get('limit') || 50)));
         return json(res, 200, { memories: state.memories.slice(-limit), total: state.memories.length });
       }
+      if (p === '/admin/memory/update' && req.method === 'POST') {
+        const body = await readJson(req);
+        const ok = updateMemory(state.memories, body.id, body.text);
+        if (!ok) return json(res, 400, { error: 'bad_update', hint: 'id 不存在，或者正文为空' });
+        save();
+        return json(res, 200, { ok: true });
+      }
       if (p === '/admin/memory/delete' && req.method === 'POST') {
         const body = await readJson(req);
         if (body.clear) { state.memories = []; save(); return json(res, 200, { ok: true, cleared: true }); }
@@ -529,6 +544,13 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { memories: state.memories.slice(-limit), total: state.memories.length,
         enabled: !!(state.device || {}).memory_enabled });
     }
+    if (p === '/memory/update' && req.method === 'POST') {
+      const body = await readJson(req);
+      const ok = updateMemory(state.memories, body.id, body.text);
+      if (!ok) return json(res, 400, { error: 'bad_update', hint: 'id 不存在，或者正文为空' });
+      save();
+      return json(res, 200, { ok: true });
+    }
     if (p === '/memory/delete' && req.method === 'POST') {
       const body = await readJson(req);
       if (body.clear) { state.memories = []; save(); return json(res, 200, { ok: true, cleared: true }); }
@@ -569,4 +591,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, EMOTIONS, LEGACY_EMOTIONS, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };

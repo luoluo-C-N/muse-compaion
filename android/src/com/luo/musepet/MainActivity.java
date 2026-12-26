@@ -101,6 +101,8 @@ public class MainActivity extends Activity {
     private IconView chatMicIcon;
     private FrameLayout chatMicCircle;
     private String lastChatKey = "";
+    private EditText chatSearch;
+    private String chatQuery = "";
 
     private static class Msg {
         String type; // muse / user
@@ -329,6 +331,24 @@ public class MainActivity extends Activity {
         drawerClose.setOnClickListener(v -> setDrawerState(0, true));
         drawerHead.addView(drawerClose);
         chatDrawer.addView(drawerHead);
+        chatSearch = new EditText(this);
+        chatSearch.setHint("搜聊天记录…");
+        chatSearch.setTextSize(12);
+        chatSearch.setHintTextColor(0xFFB8A6C9);
+        chatSearch.setTextColor(0xFF333340);
+        chatSearch.setSingleLine(true);
+        chatSearch.setBackground(sticker(0xFFFFFBFD, 14, 0xFFFFC7DC));
+        chatSearch.setPadding(dp(10), dp(6), dp(10), dp(6));
+        chatSearch.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            public void onTextChanged(CharSequence c, int a, int b, int d) {
+                chatQuery = c.toString().trim();
+                lastChatKey = "";
+                renderChat(false);
+            }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+        chatDrawer.addView(chatSearch);
         chatScroll = new ScrollView(this);
         chatScroll.setFillViewport(true);
         chatList = new LinearLayout(this);
@@ -786,6 +806,21 @@ public class MainActivity extends Activity {
         int oldScrollY = chatScroll == null ? 0 : chatScroll.getScrollY();
 
         chatList.removeAllViews();
+        if (!chatQuery.isEmpty()) {
+            java.util.List<Msg> hit = new ArrayList<>();
+            String q = chatQuery.toLowerCase(java.util.Locale.ROOT);
+            for (Msg m : all) {
+                if (m.text != null && m.text.toLowerCase(java.util.Locale.ROOT).contains(q)) hit.add(m);
+            }
+            all = hit;
+            if (all.isEmpty()) {
+                TextView none = text("没找到跟「" + chatQuery + "」有关的聊天。", 13, 0xFFB8A6D9, false);
+                none.setGravity(Gravity.CENTER);
+                none.setPadding(dp(20), dp(24), dp(20), dp(12));
+                chatList.addView(none);
+                return;
+            }
+        }
         if (all.isEmpty()) {
             TextView empty = text(prefs.token().isEmpty()
                     ? "还没配对呢。去「她」页配对，我就能在这里陪你聊天啦 💜"
@@ -1080,6 +1115,36 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** 改一条记忆的正文（服务端 /memory/update），空内容不让存。 */
+    private void editMemory(long id, String oldText) {
+        if (id < 0) return;
+        final EditText input = new EditText(this);
+        input.setText(oldText);
+        input.setTextSize(14);
+        input.setSelection(input.getText().length());
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("改一改她记得的事")
+                .setView(input)
+                .setPositiveButton("保存", (d, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (text.isEmpty()) {
+                        Toast.makeText(this, "不能留空，要删就用 ✕", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    new Thread(() -> {
+                        try {
+                            JSONObject b = new JSONObject();
+                            b.put("id", id);
+                            b.put("text", text);
+                            Api.postJson("/memory/update", b, prefs.token());
+                            handler.post(this::refreshMemories);
+                        } catch (Exception ignored) {}
+                    }).start();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void renderMemories(org.json.JSONArray arr) {
         if (memoryListBox == null) return;
         lastMemories = arr;
@@ -1123,6 +1188,10 @@ public class MainActivity extends Activity {
             }
             row.addView(col, new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView edit = text("✎", 14, 0xFF8A5FA8, true);
+            edit.setPadding(dp(10), dp(6), dp(2), dp(6));
+            edit.setOnClickListener(v -> editMemory(id, m.optString("text", "")));
+            row.addView(edit);
             TextView del = text("✕", 15, 0xFFE56AA0, true);
             del.setPadding(dp(12), dp(6), dp(2), dp(6));
             del.setOnClickListener(v -> {

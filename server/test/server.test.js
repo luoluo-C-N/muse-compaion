@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, normEmotion, EMOTIONS, normSalience, normalizeNotice, normalizeMemoryText, pushMemory, updateMemory, SALIENCE_MIN, BUSY_SALIENCE, NOTICE_TTL_MS, MEMORY_MAX_ITEMS, MEMORY_TEXT_MAX } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -207,4 +207,23 @@ test('未知/非字符串回落 talk', () => {
   assert.equal(normEmotion(123), 'talk');
   // think 不在 10 种词表里（它是姿势不是情绪），应回落 talk
   assert.equal(normEmotion('think'), 'talk');
+});
+
+// ---- 改一条记忆 ----
+test('改正文：按同样规则归一，空的不收', () => {
+  const list = [];
+  pushMemory(list, 1, '原来的内容', 100);
+  assert.equal(updateMemory(list, 1, '  新  内容 '), true);
+  assert.equal(list[0].text, '新 内容');
+  assert.equal(updateMemory(list, 1, '   '), false);
+  assert.equal(list[0].text, '新 内容');   // 空内容不改
+});
+
+test('改正文：id 不存在或类型不对返回 false', () => {
+  const list = [];
+  pushMemory(list, 1, 'x', 100);
+  assert.equal(updateMemory(list, 2, 'y'), false);
+  assert.equal(updateMemory(list, '1', 'y'), false);
+  assert.equal(updateMemory(null, 1, 'y'), false);
+  assert.equal(updateMemory(list, 1, null), false);
 });
