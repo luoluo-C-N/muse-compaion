@@ -52,6 +52,14 @@ public class MainActivity extends Activity {
     private Button noticeToggleBtn;
     private TextView noticeStatusText;
     private LinearLayout noticeAppList;
+    private LinearLayout memoryListBox;
+    private TextView memoryHint;
+    private long memoryClearArmedAt = 0;
+    // 玻璃球：全屏聊天记录时跨在抽屉上沿的小视窗，框住她现在的样子
+    private FrameLayout glassBall;
+    private ImageView glassPet;
+    private float gbDownY = 0;
+    private long gbLastTapAt = 0;
     private TextView codeView;
     private EditText longtermInput;
     private Button longtermBtn;
@@ -100,6 +108,12 @@ public class MainActivity extends Activity {
     private final List<Msg> localExtras = new ArrayList<>();
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    /** 换她的姿势时同时更新舞台与小视窗，避免两处各写一遍。 */
+    private void setPetSprite(int res) {
+        if (stagePet != null) stagePet.setImageResource(res);
+        if (glassPet != null) glassPet.setImageResource(res);
+    }
 
     private GradientDrawable rounded(int color, int radiusDp) {
         GradientDrawable d = new GradientDrawable();
@@ -255,6 +269,7 @@ public class MainActivity extends Activity {
             scrollChatToBottom();
         } else if ("memory".equals(name)) {
             loadHistory();
+            refreshMemories();
         } else if ("tasks".equals(name)) {
             renderTasks();
         } else if ("her".equals(name)) {
@@ -398,9 +413,61 @@ public class MainActivity extends Activity {
         blp.gravity = Gravity.BOTTOM;
         page.addView(bottom, blp);
 
+        // 玻璃球：全屏记录时跨在抽屉上沿，读记录也能看见她；双击回舞台，下滑回半屏
+        glassBall = new FrameLayout(this);
+        GradientDrawable ballBg = new GradientDrawable();
+        ballBg.setShape(GradientDrawable.OVAL);
+        ballBg.setColor(0xF2FFFFFF);
+        ballBg.setStroke(dp(2), 0xFFFFC7DC);
+        glassBall.setBackground(ballBg);
+        glassBall.setElevation(dp(10));
+        glassBall.setClickable(true);
+        glassPet = new ImageView(this);
+        glassPet.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        glassPet.setImageResource(R.drawable.pet_idle);
+        FrameLayout.LayoutParams gpet = new FrameLayout.LayoutParams(dp(52), dp(52));
+        gpet.gravity = Gravity.CENTER;
+        glassBall.addView(glassPet, gpet);
+        FrameLayout.LayoutParams gball = new FrameLayout.LayoutParams(dp(72), dp(72));
+        gball.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        glassBall.setLayoutParams(gball);
+        glassBall.setVisibility(View.GONE);
+        glassBall.setOnTouchListener(this::onGlassBallTouch);
+        page.addView(glassBall);
+
         drawerState = prefs.drawerState();
         page.post(() -> setDrawerState(drawerState, false));
         return page;
+    }
+
+    /** 玻璃球手势：下滑回半屏记录，双击回舞台（参考原项目的玻璃球心智）。 */
+    private boolean onGlassBallTouch(View v, MotionEvent ev) {
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                gbDownY = ev.getRawY();
+                v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start();
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                return true;
+            case MotionEvent.ACTION_UP: {
+                v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                long at = ev.getEventTime();
+                if (ev.getRawY() - gbDownY > dp(36)) {   // 下滑：回半屏记录
+                    gbLastTapAt = 0;
+                    setDrawerState(1, true);
+                    return true;
+                }
+                if (at - gbLastTapAt < 320) {            // 双击：回舞台
+                    gbLastTapAt = 0;
+                    setDrawerState(0, true);
+                } else {
+                    gbLastTapAt = at;
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     private void setDrawerState(int state, boolean animate) {
@@ -411,12 +478,32 @@ public class MainActivity extends Activity {
         int target = state == 0 ? 0 : state == 1 ? (int) (sh * 0.42) : (int) (sh * 0.78);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) chatDrawer.getLayoutParams();
         if (target == 0) {
+            if (glassBall != null) { glassBall.animate().cancel(); glassBall.setVisibility(View.GONE); }
             chatDrawer.setVisibility(View.GONE);
             lp.height = dp(1);
             chatDrawer.setLayoutParams(lp);
             return;
         }
         chatDrawer.setVisibility(View.VISIBLE);
+        // 玻璃球只在全屏记录时出现，跨在抽屉上沿（一半露在外面）
+        if (glassBall != null) {
+            if (state == 2) {
+                int drawerTop = sh - dp(118) - target;
+                FrameLayout.LayoutParams bplp = (FrameLayout.LayoutParams) glassBall.getLayoutParams();
+                bplp.topMargin = Math.max(dp(52), drawerTop - dp(36));
+                glassBall.setLayoutParams(bplp);
+                if (glassBall.getVisibility() != View.VISIBLE) {
+                    glassBall.setVisibility(View.VISIBLE);
+                    glassBall.setAlpha(0f);
+                    glassBall.setScaleX(0.6f);
+                    glassBall.setScaleY(0.6f);
+                    glassBall.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start();
+                }
+            } else {
+                glassBall.animate().cancel();
+                glassBall.setVisibility(View.GONE);
+            }
+        }
         int from = lp.height > dp(2) ? lp.height : dp(1);
         if (!animate) {
             lp.height = target;
@@ -507,7 +594,7 @@ public class MainActivity extends Activity {
         stage.addView(ground, glp);
 
         stagePet = new ImageView(this);
-        stagePet.setImageResource(R.drawable.pet_idle);
+        setPetSprite(R.drawable.pet_idle);
         stagePet.setScaleType(ImageView.ScaleType.FIT_CENTER);
         int sw = getResources().getDisplayMetrics().widthPixels;
         int petW = (int) (sw * 0.62);
@@ -846,6 +933,7 @@ public class MainActivity extends Activity {
         segHers.setOnClickListener(v -> setMemoryFilter("hers"));
         root.addView(seg);
         root.addView(buildMemorySwitchCard());
+        root.addView(buildMemoriesCard());
         root.addView(buildMemoryCard());
         return scroll;
     }
@@ -891,6 +979,108 @@ public class MainActivity extends Activity {
         });
         card.addView(memorySwitch);
         return card;
+    }
+
+    /** 她记得的事：Muse 自己写的长期记忆，手机端可看、可单条删、可清空。 */
+    private View buildMemoriesCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("她记得的事（长期）"));
+        memoryHint = text("她还一条都没记。开了上面的陪看记忆，她才会把值得记住的事写成一句话留在这里。",
+                12, 0xFF9A86C8, false);
+        memoryHint.setPadding(0, dp(4), 0, dp(6));
+        card.addView(memoryHint);
+        memoryListBox = new LinearLayout(this);
+        memoryListBox.setOrientation(LinearLayout.VERTICAL);
+        card.addView(memoryListBox);
+        TextView clearBtn = text("清空她记得的全部", 12, 0xFFE56AA0, true);
+        clearBtn.setPadding(0, dp(12), 0, 0);
+        clearBtn.setOnClickListener(v -> {
+            long now = System.currentTimeMillis();
+            if (now - memoryClearArmedAt > 3000) {
+                memoryClearArmedAt = now;
+                Toast.makeText(this, "再点一次就清空（3 秒内）", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            memoryClearArmedAt = 0;
+            new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject();
+                    b.put("clear", true);
+                    Api.postJson("/memory/delete", b, prefs.token());
+                    handler.post(() -> {
+                        Toast.makeText(this, "清空好了", Toast.LENGTH_SHORT).show();
+                        refreshMemories();
+                    });
+                } catch (Exception ignored) {}
+            }).start();
+        });
+        card.addView(clearBtn);
+        refreshMemories();
+        return card;
+    }
+
+    private void refreshMemories() {
+        if (memoryListBox == null || prefs.token().isEmpty()) return;
+        new Thread(() -> {
+            try {
+                JSONObject res = Api.getJson("/memory?limit=100", prefs.token());
+                org.json.JSONArray arr = res.optJSONArray("memories");
+                handler.post(() -> renderMemories(arr == null ? new org.json.JSONArray() : arr));
+            } catch (Exception ignored) {
+            }
+        }).start();
+    }
+
+    private void renderMemories(org.json.JSONArray arr) {
+        if (memoryListBox == null) return;
+        memoryListBox.removeAllViews();
+        if (arr.length() == 0) {
+            memoryHint.setText("她还一条都没记。开了上面的陪看记忆，她才会把值得记住的事写成一句话留在这里。");
+            return;
+        }
+        memoryHint.setText("共 " + arr.length() + " 条。点右边的 ✕ 可以单独删掉一条。");
+        for (int i = arr.length() - 1; i >= 0; i--) {
+            JSONObject m = arr.optJSONObject(i);
+            if (m == null) continue;
+            final long id = m.optLong("id", -1);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(8), 0, 0);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView body = text(m.optString("text", ""), 14, 0xFF333340, false);
+            col.addView(body);
+            long at = m.optLong("at", 0);
+            if (at > 0) {
+                TextView time = text(relativeTime(at), 11, 0xFFB8A6D9, false);
+                time.setPadding(0, dp(2), 0, 0);
+                col.addView(time);
+            }
+            row.addView(col, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView del = text("✕", 15, 0xFFE56AA0, true);
+            del.setPadding(dp(12), dp(6), dp(2), dp(6));
+            del.setOnClickListener(v -> {
+                if (id < 0) return;
+                new Thread(() -> {
+                    try {
+                        JSONObject b = new JSONObject();
+                        b.put("id", id);
+                        Api.postJson("/memory/delete", b, prefs.token());
+                        handler.post(this::refreshMemories);
+                    } catch (Exception ignored) {}
+                }).start();
+            });
+            row.addView(del);
+            memoryListBox.addView(row);
+            View line = new View(this);
+            line.setBackground(rounded(0xFFF1EAFB, 1));
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+            llp.topMargin = dp(8);
+            memoryListBox.addView(line, llp);
+        }
     }
 
     // ---------- 交代页 ----------
@@ -1115,7 +1305,7 @@ public class MainActivity extends Activity {
         root.addView(buildModeCard());
         root.addView(buildNoticeCard());
         root.addView(buildBlacklistCard());
-        TextView footer = text("Muse 小宠物 v2.7 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
+        TextView footer = text("Muse 小宠物 v3.0 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
@@ -1342,8 +1532,8 @@ public class MainActivity extends Activity {
     };
 
     private void stageReact(int sprite, String line) {
+        setPetSprite(sprite);
         if (stagePet != null) {
-            stagePet.setImageResource(sprite);
             stagePet.animate().translationY(-dp(10)).setDuration(160)
                     .withEndAction(() -> stagePet.animate().translationY(0).setDuration(240).start())
                     .start();
@@ -1357,7 +1547,7 @@ public class MainActivity extends Activity {
     private void stagePat() {
         String[] pick = PAT_LINES[(int) (Math.random() * PAT_LINES.length)];
         if (stagePet != null) {
-            stagePet.setImageResource("happy".equals(pick[0]) ? R.drawable.pet_happy : R.drawable.pet_surprise);
+            setPetSprite("happy".equals(pick[0]) ? R.drawable.pet_happy : R.drawable.pet_surprise);
             stagePet.animate().scaleX(1.08f).scaleY(1.08f).setDuration(140)
                     .withEndAction(() -> stagePet.animate().scaleX(1f).scaleY(1f).setDuration(180).start()).start();
         }
@@ -1790,10 +1980,7 @@ public class MainActivity extends Activity {
                     active ? 0xFFE56AA0 : 0xFFFFC7DC));
         }
 
-        if (stagePet != null) {
-            stagePet.setImageResource(paused || muted || night
-                    ? R.drawable.pet_sleep : R.drawable.pet_idle);
-        }
+        setPetSprite(paused || muted || night ? R.drawable.pet_sleep : R.drawable.pet_idle);
         String line;
         if (!paired) line = "先去设置页配对，我才能陪你呀";
         else if (!running) line = "无障碍还没开，我出不来…";

@@ -33,6 +33,10 @@ public class NoticeService extends NotificationListenerService {
             if (sbn == null) return;
             String pkg = sbn.getPackageName();
             if (pkg == null || pkg.isEmpty() || pkg.equals(getPackageName())) return;
+            // 常驻通知（音乐/下载/前台服务）与分组摘要不是「来消息」，不递
+            if (sbn.isOngoing()) return;
+            if (sbn.getNotification() != null
+                    && (sbn.getNotification().flags & android.app.Notification.FLAG_GROUP_SUMMARY) != 0) return;
 
             Prefs prefs = new Prefs(this);
             if (!prefs.noticeEnabled()) return;
@@ -63,6 +67,7 @@ public class NoticeService extends NotificationListenerService {
                 String text = str(ex, android.app.Notification.EXTRA_BIG_TEXT);
                 if (text.isEmpty()) text = str(ex, android.app.Notification.EXTRA_TEXT);
                 if (title.isEmpty() && text.isEmpty()) return;   // 没内容就别打扰
+                if (looksSecret(title) || looksSecret(text)) return; // 验证码/密码/长卡号：整条不递
                 body.put("title", title);
                 body.put("text", text);
             }
@@ -70,6 +75,14 @@ public class NoticeService extends NotificationListenerService {
             Api.postNotice(body, token);
         } catch (Exception ignored) {
         }
+    }
+
+    /** 秘密文本粗筛：验证码、密码提示、长数字串（卡号/身份证）一律不递。 */
+    private static boolean looksSecret(String t) {
+        if (t == null || t.isEmpty()) return false;
+        if (t.contains("验证码") || t.contains("校验码") || t.contains("动态码")
+                || t.contains("密码") || t.contains("口令")) return true;
+        return java.util.regex.Pattern.compile("\\d{12,}").matcher(t.replaceAll("[\\s-]", "")).find();
     }
 
     private static String str(Bundle ex, String key) {

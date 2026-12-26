@@ -19,7 +19,7 @@ echo "== aapt2 compile/link =="
   --manifest AndroidManifest.xml \
   --java "$OUT/gen" \
   --min-sdk-version 30 --target-sdk-version 34 \
-  --version-code 18 --version-name 2.7 \
+  --version-code 21 --version-name 3.0 \
   "$OUT/res.zip"
 
 echo "== javac =="
@@ -40,7 +40,7 @@ cp "$OUT/unsigned.apk" "$OUT/aligned.apk"
 KEYSTORE="$ROOT/runtime/musepet.keystore"
 mkdir -p "$ROOT/runtime"
 # 仓库是公开的，签名口令不能写死在脚本里。本地已有 keystore 的话，
-# 照旧导出原口令即可：export MUSEPET_STORE_PASS=musepet-local
+# 照旧导出原口令即可：export MUSEPET_STORE_PASS='<你的签名库口令>'
 : "${MUSEPET_STORE_PASS:?请先设置环境变量 MUSEPET_STORE_PASS（签名库口令，不要提交到仓库）}"
 if [ ! -f "$KEYSTORE" ]; then
   keytool -genkeypair -keystore "$KEYSTORE" -alias musepet \
