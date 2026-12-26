@@ -46,6 +46,9 @@ public class MainActivity extends Activity {
     private Prefs prefs;
     private TextView stageLine;
     private TextView statusCapsule;
+    private LinearLayout rootView;
+    private View stageRoot;
+    private TextView intimacyLine;
     private TextView greetingLine;
     private LinearLayout taskList;
     private EditText taskInput;
@@ -145,6 +148,16 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** 统一成薰衣草紫的 Switch（系统默认是灰蓝色，和整体配色不搭）。 */
+    private Switch museSwitch() {
+        Switch sw = new Switch(this);
+        try {
+            sw.setThumbTintList(android.content.res.ColorStateList.valueOf(0xFFB79CED));
+            sw.setTrackTintList(android.content.res.ColorStateList.valueOf(0xFFE7DBFF));
+        } catch (Exception ignored) {}
+        return sw;
+    }
+
     private Button button(String s, int bg, int fg) {
         Button b = new Button(this);
         b.setText(s);
@@ -184,10 +197,8 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable pageBg = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFFFFF3F7, 0xFFF1E9FF});
-        root.setBackground(pageBg);
+        rootView = root;
+        applyTheme();
 
         FrameLayout content = new FrameLayout(this);
         content.setLayoutParams(new LinearLayout.LayoutParams(
@@ -288,6 +299,7 @@ public class MainActivity extends Activity {
             renderPostcards();
         } else if ("her".equals(name)) {
             refreshStatus();
+            refreshIntimacy();
         }
     }
 
@@ -576,10 +588,8 @@ public class MainActivity extends Activity {
     /** 整页舞台：角色放大、顶部拟人状态胶囊、记录入口；问候语在输入框上方无框。 */
     private View buildStage() {
         FrameLayout stage = new FrameLayout(this);
-        GradientDrawable bg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFFFFE3EF, 0xFFE7DBFF, 0xFFD9C7F5});
-        stage.setBackground(bg);
+        stageRoot = stage;
+        applyTheme();
 
         String[][] deco = {
                 {"✿", "16", "24", "70", "#F7A8C4"}, {"✦", "13", "320", "90", "#B79CED"},
@@ -630,8 +640,10 @@ public class MainActivity extends Activity {
         fblp.topMargin = dp(14);
         fblp.leftMargin = dp(16);
         feedBtn.setLayoutParams(fblp);
-        feedBtn.setOnClickListener(v -> stageReact(R.drawable.pet_happy,
-                "啊呜，小点心收下啦，邪王真眼补充能量！"));
+        feedBtn.setOnClickListener(v -> {
+            stageReact(R.drawable.pet_happy, "啊呜，小点心收下啦，邪王真眼补充能量！");
+            bumpIntimacy();
+        });
         stage.addView(feedBtn);
 
         View ground = new View(this);
@@ -893,6 +905,7 @@ public class MainActivity extends Activity {
             return;
         }
         chatInput.setText("");
+        bumpIntimacy();
         String confirm = handleCommandLocal(t);
         Msg extra = new Msg("user", t, System.currentTimeMillis());
         extra.pending = true;
@@ -1033,7 +1046,7 @@ public class MainActivity extends Activity {
 
     private View buildMemorySwitchCard() {
         LinearLayout card = card();
-        Switch memorySwitch = new Switch(this);
+        Switch memorySwitch = museSwitch();
         memorySwitch.setText("陪看记忆 · 开了她会记住陪你的要点，关了只留聊天文字");
         memorySwitch.setTextSize(13);
         memorySwitch.setTextColor(0xFF6B5B95);
@@ -1311,6 +1324,37 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "好，我记下了 💜", Toast.LENGTH_SHORT).show();
     }
 
+    /** 点交代文本改内容（保留原来的时间与提醒设置）。 */
+    private void editTask(int idx, String oldText) {
+        java.util.List<org.json.JSONObject> cur = loadTasks();
+        if (idx >= cur.size()) return;
+        final EditText input = new EditText(this);
+        input.setText(oldText);
+        input.setTextSize(14);
+        input.setSelection(input.getText().length());
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("改一改交代的事")
+                .setView(input)
+                .setPositiveButton("保存", (d, w) -> {
+                    String text = input.getText().toString().trim();
+                    if (text.isEmpty()) {
+                        Toast.makeText(this, "不能留空，要删就点 ✕", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    java.util.List<org.json.JSONObject> cur2 = loadTasks();
+                    if (idx >= cur2.size()) return;
+                    try {
+                        cur2.get(idx).put("text", text);
+                        cur2.get(idx).put("due", TaskTime.parse(text, System.currentTimeMillis()));
+                        cur2.get(idx).put("repeat", TaskTime.repeatsDaily(text) ? "daily" : "once");
+                    } catch (Exception ignored) {}
+                    saveTasks(cur2);
+                    renderTasks();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void renderTasks() {
         if (taskList == null) return;
         taskList.removeAllViews();
@@ -1390,6 +1434,7 @@ public class MainActivity extends Activity {
             col.setLayoutParams(clp);
             TextView tv = text(o.optString("text"), 14, done ? 0xFFB8A6D9 : 0xFF4A3A75, false);
             if (done) tv.setPaintFlags(tv.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
+            tv.setOnClickListener(v -> editTask(idx, o.optString("text", "")));
             col.addView(tv);
             col.addView(text(fmt.format(new java.util.Date(o.optLong("at"))), 10, 0xFFB8A6D9, false));
             long due = o.optLong("due", 0);
@@ -1755,6 +1800,9 @@ public class MainActivity extends Activity {
         herCol.setLayoutParams(hcLp);
         herCol.addView(text("Muse", 24, 0xFF4A3A75, true));
         herCol.addView(text("邪王真眼陪你看屏幕", 14, 0xFF9A86C8, false));
+        intimacyLine = text("", 12, 0xFFE56AA0, false);
+        intimacyLine.setPadding(0, dp(2), 0, 0);
+        herCol.addView(intimacyLine);
         herHead.addView(herCol);
         root.addView(herHead);
         root.addView(buildStatusCard());
@@ -1763,6 +1811,7 @@ public class MainActivity extends Activity {
         root.addView(buildModelCard());
         root.addView(buildVoiceCard());
         root.addView(buildNoticeCard());
+        root.addView(buildThemeCard());
         root.addView(buildBlacklistCard());
         TextView footer = text("Muse 小宠物 v3.1 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, 0xFFB8A6D9, false);
         footer.setGravity(Gravity.CENTER);
@@ -1928,7 +1977,7 @@ public class MainActivity extends Activity {
                 + "夜里安静、静音和暂停时会自动闭嘴。", 12, 0xFF9A86C8, false);
         hint.setPadding(0, dp(4), 0, dp(6));
         card.addView(hint);
-        Switch sw = new Switch(this);
+        Switch sw = museSwitch();
         sw.setText("朗读她说的话");
         sw.setTextSize(13);
         sw.setTextColor(0xFF6B5B95);
@@ -1974,7 +2023,7 @@ public class MainActivity extends Activity {
             }
             card.addView(r);
         }
-        Switch nightSwitch = new Switch(this);
+        Switch nightSwitch = museSwitch();
         nightSwitch.setText("夜间安静 · 23:00–07:00 她小声陪你");
         nightSwitch.setTextSize(13);
         nightSwitch.setTextColor(0xFF6B5B95);
@@ -1986,7 +2035,7 @@ public class MainActivity extends Activity {
             refreshStatus();
         });
         card.addView(nightSwitch);
-        Switch recordSwitch = new Switch(this);
+        Switch recordSwitch = museSwitch();
         recordSwitch.setText("只记不说 · 安静陪着，不冒泡");
         recordSwitch.setTextSize(13);
         recordSwitch.setTextColor(0xFF6B5B95);
@@ -2025,6 +2074,7 @@ public class MainActivity extends Activity {
     }
 
     private void stagePat() {
+        bumpIntimacy();
         String[] pick = PAT_LINES[(int) (Math.random() * PAT_LINES.length)];
         if (stagePet != null) {
             setPetSprite("happy".equals(pick[0]) ? R.drawable.pet_happy : R.drawable.pet_surprise);
@@ -2300,6 +2350,89 @@ public class MainActivity extends Activity {
         return "不看";
     }
 
+    // ---------- 小屋外观 + 你们的关系 ----------
+
+    private int[] pageColors() {
+        switch (prefs.themeKey()) {
+            case "mint": return new int[]{0xFFF2FBF6, 0xFFE6F6F0};
+            case "lilac": return new int[]{0xFFF4F1FF, 0xFFE9E4FF};
+            default: return new int[]{0xFFFFF3F7, 0xFFF1E9FF};
+        }
+    }
+
+    private int[] stageColors() {
+        switch (prefs.themeKey()) {
+            case "mint": return new int[]{0xFFD9F3E6, 0xFFD0EDF0, 0xFFC9E4F5};
+            case "lilac": return new int[]{0xFFE3D9FF, 0xFFD9CFF5, 0xFFC9BFF0};
+            default: return new int[]{0xFFFFE3EF, 0xFFE7DBFF, 0xFFD9C7F5};
+        }
+    }
+
+    private void applyTheme() {
+        if (rootView != null) {
+            rootView.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM, pageColors()));
+        }
+        if (stageRoot != null) {
+            stageRoot.setBackground(new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR, stageColors()));
+        }
+    }
+
+    private View buildThemeCard() {
+        LinearLayout card = card();
+        card.addView(sectionTitle("小屋外观"));
+        TextView hint = text("换一套配色，只改背景，不改布局。", 12, 0xFF9A86C8, false);
+        hint.setPadding(0, dp(4), 0, dp(8));
+        card.addView(hint);
+        String[] keys = {"pink", "mint", "lilac"};
+        String[] names = {"奶油粉", "薄荷", "樱紫"};
+        Button[] chips = new Button[keys.length];
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < keys.length; i++) {
+            final String key = keys[i];
+            Button chip = button(names[i], 0xFFFFF3F7, 0xFF6B5B95);
+            chip.setTextSize(13);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(v -> {
+                prefs.setThemeKey(key);
+                applyTheme();
+                refreshThemeChips(chips, keys);
+            });
+            chips[i] = chip;
+            row.addView(chip);
+        }
+        card.addView(row);
+        refreshThemeChips(chips, keys);
+        return card;
+    }
+
+    private void refreshThemeChips(Button[] chips, String[] keys) {
+        String cur = prefs.themeKey();
+        for (int i = 0; i < chips.length; i++) {
+            boolean active = keys[i].equals(cur);
+            chips[i].setBackground(sticker(active ? 0xFFB79CED : 0xFFFFF3F7, 16, 0xFFFFC7DC));
+            chips[i].setTextColor(active ? Color.WHITE : 0xFF6B5B95);
+        }
+    }
+
+    /** 亲密度：累计互动次数换算等级，只存本机。 */
+    private void refreshIntimacy() {
+        if (intimacyLine == null) return;
+        int n = prefs.intimacy();
+        int level = Math.min(99, 1 + n / 10);
+        intimacyLine.setText("亲密度 Lv." + level + " · 已互动 " + n + " 次");
+    }
+
+    private void bumpIntimacy() {
+        prefs.addIntimacy(1);
+        refreshIntimacy();
+    }
+
     private View buildBlacklistCard() {
         LinearLayout card = card();
         card.addView(sectionTitle("不看这些应用"));
@@ -2336,9 +2469,54 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    // ---------- 摇一摇 ----------
+    private android.hardware.SensorManager shakeSensorManager;
+    private android.hardware.Sensor shakeAccelerometer;
+    private long lastShakeAt = 0;
+    private final android.hardware.SensorEventListener shakeListener =
+            new android.hardware.SensorEventListener() {
+        @Override
+        public void onSensorChanged(android.hardware.SensorEvent event) {
+            float x = event.values[0], y = event.values[1], z = event.values[2];
+            double g = Math.sqrt(x * x + y * y + z * z) / android.hardware.SensorManager.GRAVITY_EARTH;
+            long now = System.currentTimeMillis();
+            if (g > 2.3 && now - lastShakeAt > 2500) {
+                lastShakeAt = now;
+                stageReact(R.drawable.pet_surprise, "晕啦晕啦～别摇我");
+                bumpIntimacy();
+            }
+        }
+        @Override
+        public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {}
+    };
+
+    private void startShake() {
+        try {
+            if (shakeSensorManager == null) {
+                shakeSensorManager = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
+            }
+            if (shakeSensorManager == null || shakeAccelerometer != null) return;
+            shakeAccelerometer = shakeSensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER);
+            if (shakeAccelerometer != null) {
+                shakeSensorManager.registerListener(shakeListener, shakeAccelerometer,
+                        android.hardware.SensorManager.SENSOR_DELAY_UI);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void stopShake() {
+        try {
+            if (shakeSensorManager != null && shakeAccelerometer != null) {
+                shakeSensorManager.unregisterListener(shakeListener);
+            }
+        } catch (Exception ignored) {}
+        shakeAccelerometer = null;
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        startShake();
         refreshStatus();
         pollChat();
         handler.removeCallbacks(statusTicker);
@@ -2349,6 +2527,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(statusTicker);
+        stopShake();
     }
 
     private java.util.List<String> extraBlacklistList() {
