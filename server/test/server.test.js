@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -82,4 +82,13 @@ test('紧急的话或直接回用户那句，忙也可以说', () => {
   assert.equal(mindsBusyBlocks('quiet', true, true, false), false);   // urgent
   assert.equal(mindsBusyBlocks('quiet', true, false, true), false);   // in_reply_to
   assert.equal(mindsBusyBlocks('quiet', false, false, false), false); // 没在打字
+});
+
+// ---- 档位只认四档白名单（任意字符串不再落盘/影响节奏）----
+test('未知档位回落到 fallback', () => {
+  assert.equal(normMode('quiet', 'daily'), 'quiet');
+  assert.equal(normMode('together', 'daily'), 'together');
+  assert.equal(normMode('superlongjunkstring', 'daily'), 'daily');
+  assert.equal(normMode(undefined, 'daily'), 'daily');
+  assert.equal(normMode({}, 'daily'), 'daily');
 });

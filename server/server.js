@@ -172,6 +172,8 @@ function pendingItems(){ return [...state.pending, ...state.notes].sort((a,b)=>a
 // 安静/日常档“忙时等她”：用户在打字就不插话，跟参考实现的 mindsBusy 一致；
 // 紧急的（urgent）或她直接回用户那句话（in_reply_to）不受此限。
 const MINDS_BUSY_MODES = new Set(['quiet', 'daily']);
+const MODES = new Set(['quiet', 'daily', 'roast', 'together']);
+function normMode(v, fallback){ return MODES.has(v) ? v : fallback; }
 const BUSY_FRESH_MS = 120000;
 function throttleCheck(now, text, force, opts){
   if(force) return null;
@@ -327,7 +329,7 @@ const server = http.createServer(async (req, res) => {
         const body = await readJson(req);
         const ev = { seq: nextSeq(), type: 'control', at: now };
         if (body.mode) ev.mode = String(body.mode);
-        if (body.muted_until !== undefined) ev.muted_until = Number(body.muted_until) || 0;
+        if (body.muted_until !== undefined) ev.muted_until = (typeof body.muted_until === 'number' && body.muted_until > 0) ? body.muted_until : 0;
         if (body.paused !== undefined) ev.paused = !!body.paused;
         if (body.record_only !== undefined) ev.record_only = !!body.record_only;
         state.events.push(ev); state.events = state.events.slice(-100);
@@ -342,7 +344,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/admin/ack' && req.method === 'POST') {
         const body = await readJson(req);
-        const seq = Number(body.seq);
+        const seq = typeof body.seq === 'number' ? body.seq : NaN;
         const item = state.pending.find(x => x.seq === seq) || state.notes.find(x => x.seq === seq);
         if (item && item.file) { try { fs.unlinkSync(path.join(DATA, item.file)); } catch {} }
         state.pending = state.pending.filter(x => x.seq !== seq);
@@ -436,7 +438,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/state' && req.method === 'POST') {
       const body = await readJson(req);
       const busy = !!body.busy;
-      state.device = { watching: !!body.watching, mode: String(body.mode || ''), effective_mode: String(body.effective_mode || body.mode || ''), muted_until: Number(body.muted_until) || 0, paused: !!body.paused, record_only: !!body.record_only, night_quiet: body.night_quiet !== false, memory_enabled: !!body.memory_enabled, busy, busy_at: busy ? now : 0, at: now };
+      state.device = { watching: !!body.watching, mode: normMode(body.mode, 'daily'), effective_mode: normMode(body.effective_mode, normMode(body.mode, 'daily')), muted_until: Number(body.muted_until) || 0, paused: !!body.paused, record_only: !!body.record_only, night_quiet: body.night_quiet !== false, memory_enabled: !!body.memory_enabled, busy, busy_at: busy ? now : 0, at: now };
       save();
       return json(res, 200, { ok: true });
     }
@@ -451,4 +453,4 @@ if (require.main === module) {
 }
 
 // 只导出纯函数，便于单测；不导出 state，避免外部改动运行中实例。
-module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
+module.exports = { normalizeText, similarity, todayKey, throttleCheck, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode, SPEAK_GAP_MS, HOURLY_CAP, MINDS_BUSY_MODES, BUSY_FRESH_MS };
