@@ -1,7 +1,7 @@
 // 服务端纯逻辑单测：node --test server/test/
 const test = require('node:test');
 const assert = require('node:assert');
-const { similarity, normalizeText, todayKey, captureMultiplier } = require('../server.js');
+const { similarity, normalizeText, todayKey, captureMultiplier, captureMultiplierFor, mindsBusyBlocks, normMode } = require('../server.js');
 
 test('normalizeText 去掉空白与中英文标点', () => {
   assert.equal(normalizeText('  好 耶！~ '), '好耶');
@@ -41,4 +41,54 @@ test('今日按东八区切日', () => {
 
 test('没人接话时采集放慢，最多 2 倍', () => {
   assert.equal(captureMultiplier(), 1);
+});
+
+// ---- 采集放慢：对齐参考实现（只有安静档退避，用户刚回话再放慢 20%）----
+test('只有安静档会因没人接话放慢', () => {
+  const now = 1_000_000;
+  assert.equal(captureMultiplierFor('quiet', 1, 0, now), 1);
+  assert.equal(captureMultiplierFor('quiet', 2, 0, now), 1.25);
+  assert.equal(captureMultiplierFor('quiet', 5, 0, now), 2);   // 封顶 2 倍
+  assert.equal(captureMultiplierFor('quiet', 99, 0, now), 2);
+  // 日常/吐槽/一起看不退避（参考实现只有 backsOff 的档位才退避）
+  assert.equal(captureMultiplierFor('daily', 9, 0, now), 1);
+  assert.equal(captureMultiplierFor('roast', 9, 0, now), 1);
+  assert.equal(captureMultiplierFor('together', 9, 0, now), 1);
+});
+
+test('用户两分钟内回过话，看得更勤（间隔 ×0.8）', () => {
+  const now = 1_000_000;
+  assert.equal(captureMultiplierFor('daily', 0, now - 60_000, now), 0.8);
+  assert.equal(captureMultiplierFor('daily', 0, now - 200_000, now), 1); // 超过 2 分钟不算
+  assert.equal(captureMultiplierFor('quiet', 5, now - 60_000, now), 1.6); // 2 * 0.8，仍比 1 慢
+});
+
+test('放大倍数不会低于 0.8、也不会超过 2', () => {
+  const now = 1_000_000;
+  assert.ok(captureMultiplierFor('quiet', 99, now, now) <= 2);
+  assert.ok(captureMultiplierFor('daily', 0, now, now) >= 0.8);
+});
+
+// ---- 忙时等她：只在安静/日常档生效，紧急与直接回话不受限 ----
+test('安静与日常档在用户打字时不插话', () => {
+  assert.equal(mindsBusyBlocks('quiet', true, false, false), true);
+  assert.equal(mindsBusyBlocks('daily', true, false, false), true);
+  // 吐槽与一起看不等（参考实现 mindsBusy:false）
+  assert.equal(mindsBusyBlocks('roast', true, false, false), false);
+  assert.equal(mindsBusyBlocks('together', true, false, false), false);
+});
+
+test('紧急的话或直接回用户那句，忙也可以说', () => {
+  assert.equal(mindsBusyBlocks('quiet', true, true, false), false);   // urgent
+  assert.equal(mindsBusyBlocks('quiet', true, false, true), false);   // in_reply_to
+  assert.equal(mindsBusyBlocks('quiet', false, false, false), false); // 没在打字
+});
+
+// ---- 档位只认四档白名单（任意字符串不再落盘/影响节奏）----
+test('未知档位回落到 fallback', () => {
+  assert.equal(normMode('quiet', 'daily'), 'quiet');
+  assert.equal(normMode('together', 'daily'), 'together');
+  assert.equal(normMode('superlongjunkstring', 'daily'), 'daily');
+  assert.equal(normMode(undefined, 'daily'), 'daily');
+  assert.equal(normMode({}, 'daily'), 'daily');
 });
