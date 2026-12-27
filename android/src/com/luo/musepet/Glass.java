@@ -1,7 +1,7 @@
 package com.luo.musepet;
 
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
 
 /**
  * 液态玻璃材质（iOS 26 风格）的令牌与绘制。
@@ -48,22 +48,31 @@ public final class Glass {
         return ((alpha & 0xFF) << 24) | (color & 0x00FFFFFF);
     }
 
+    /** 外发光色：把主题强调色压到 40% alpha，作为 elevation 阴影色。 */
+    public static int glow(int accent) {
+        return withAlpha(accent, 0x66);
+    }
+
+    /** 边缘色散三色（青 → 白 → 品红，低 alpha）。暗色略淡。 */
+    public static int[] edgeColors(boolean dark) {
+        return dark
+                ? new int[]{0x5566D9FF, 0x66FFFFFF, 0x66FF9AD5}
+                : new int[]{0x6688D8FF, 0x88FFFFFF, 0x88FFB0E0};
+    }
+
     /**
-     * 一张玻璃卡：竖向轻微反光渐变 + 1px 内发光白边。
+     * 一张玻璃卡：竖向反光填充 + 1px 内发光白边 + 边缘轻微色散（青→白→品红）。
+     * 返回的 drawable 带圆角 outline，View 的 elevation 阴影因此能按圆角画。
      *
      * @param radiusPx  圆角像素
      * @param strokePx  边宽像素（传 dp(1)）
      */
-    public static GradientDrawable card(int cardColor, boolean dark, float radiusPx, float strokePx) {
-        GradientDrawable g = new GradientDrawable();
+    public static Drawable card(int cardColor, boolean dark, float radiusPx, float strokePx) {
         int fill = fill(cardColor, dark);
         int a = Color.alpha(fill);
         int top = withAlpha(fill, Math.min(255, a + 16));
         int bottom = withAlpha(fill, Math.max(0, a - 10));
-        g.setColors(new int[]{top, bottom});
-        g.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-        g.setCornerRadius(radiusPx);
-        g.setStroke(Math.max(1, Math.round(strokePx)), stroke(dark));
-        return g;
+        int[] e = edgeColors(dark);
+        return new GlassEdgeDrawable(top, bottom, e[0], e[1], e[2], radiusPx, strokePx);
     }
 }

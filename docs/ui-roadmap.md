@@ -103,4 +103,7 @@
   全屏磨砂遮罩（API 31+ `setBlurBehindRadius` + `FLAG_BLUR_BEHIND`）、
   28 圆角玻璃卡、400ms 形变入场（0.92→1 + 淡入）、点遮罩关闭、强调色主按钮。
 - 按钮与设置行加「按下形变」：按下缩 0.96、松开回弹（110ms）。
-- 光晕、色散、实时折射在 Android 原生 View 上做不到（需要自绘 + RenderEffect 管线），先不做。
+- 第二轮补齐：色散边（`GlassEdgeDrawable`：青→白→品红渐变描边）、外发光（`Glass.glow` 作为 elevation 阴影色）、
+  动态高光（`GlassCardView.dispatchDraw` 画斜向白带，弹窗入场后扫过一次）、
+  滚动时模糊 16→24dp（弹窗 ScrollView 滚动进度驱动 `setBlurBehindRadius`，仅跨窗口模糊可用时）。
+- 叶喻（实时折射/背景位移）原生 View 仍做不到（要 RenderEffect + 位移贴图），没做。

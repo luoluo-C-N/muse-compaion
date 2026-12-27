@@ -211,10 +211,10 @@ public class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        // 液态玻璃：半透明反光填充 + 1px 内发光白边（浅色更透、暗色更实）
+        // 液态玻璃：半透明反光填充 + 1px 内发光 + 色散边；外发光靠染色的 elevation 阴影
         l.setBackground(Glass.card(pal.card, pal.dark, dp(Glass.CARD_RX), dp(1)));
-        if (!pal.dark) l.setElevation(dp(2));
-        try { l.setOutlineSpotShadowColor(0x33A78FD0); } catch (Exception ignored) {}
+        l.setElevation(dp(pal.dark ? 4 : 3));
+        try { l.setOutlineSpotShadowColor(Glass.glow(pal.accent)); } catch (Exception ignored) {}
         l.setPadding(dp(Dimens.CARD_PAD_H), dp(Dimens.CARD_PAD_V),
                 dp(Dimens.CARD_PAD_H), dp(Dimens.CARD_PAD_V));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -3461,38 +3461,50 @@ public class MainActivity extends Activity {
         final android.app.Dialog dlg = new android.app.Dialog(this);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Glass.SCRIM);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(Glass.card(pal.card, pal.dark, dp(Glass.DIALOG_RX), dp(1)));
-        box.setPadding(dp(20), dp(18), dp(20), dp(16));
-        box.setClickable(true);   // 点卡片内部不触发「点遮罩关闭」
+
+        // 玻璃卡（自定义 FrameLayout：自带斜向高光扫过，圆角裁切）
+        GlassCardView card = new GlassCardView(this, dp(70));
+        card.setBackground(Glass.card(pal.card, pal.dark, dp(Glass.DIALOG_RX), dp(1)));
+        card.setClipToOutline(true);
+        card.setElevation(dp(10));
+        try { card.setOutlineSpotShadowColor(Glass.glow(pal.accent)); } catch (Exception ignored) {}
+        card.setClickable(true);   // 点卡片内部不触发「点遮罩关闭」
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), dp(18), dp(20), dp(16));
         if (title != null && !title.isEmpty()) {
             TextView t = text(title, 17, pal.ink, true);
             t.setPadding(0, 0, 0, dp(10));
-            box.addView(t);
+            col.addView(t);
         }
         ScrollView sv = new ScrollView(this);
         sv.addView(content);
-        box.addView(sv);
+        col.addView(sv);
         if (okText != null) {
             Button ok = button(okText, pal.accent, Color.WHITE);
-            ok.setOnClickListener(v -> box.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+            ok.setOnClickListener(v -> card.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
                     .setDuration(Glass.EXIT_MS)
                     .withEndAction(() -> { dlg.dismiss(); if (onOk != null) onOk.run(); })
                     .start());
-            box.addView(ok);
+            col.addView(ok);
         }
+        card.addView(col, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
         blp.gravity = Gravity.CENTER;
         blp.leftMargin = dp(20);
         blp.rightMargin = dp(20);
-        root.addView(box, blp);
-        root.setOnClickListener(v -> box.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+        root.addView(card, blp);
+        root.setOnClickListener(v -> card.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
                 .setDuration(Glass.EXIT_MS).withEndAction(dlg::dismiss).start());
         dlg.setContentView(root);
         dlg.show();
+
         android.view.Window w = dlg.getWindow();
+        boolean blurOn = false;
         if (w != null) {
             w.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT,
                     android.view.WindowManager.LayoutParams.MATCH_PARENT);
@@ -3500,14 +3512,10 @@ public class MainActivity extends Activity {
             // 遮罩自己做（0x66），不要再叠一层系统 dim
             w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             try {
-                // 只有系统开了跨窗口模糊才设：部分 ROM / 低版本不支持
-                boolean blurOn = true;
                 if (android.os.Build.VERSION.SDK_INT >= 31) {
                     android.view.WindowManager wmgr = (android.view.WindowManager)
                             getSystemService(WINDOW_SERVICE);
-                    if (wmgr != null) blurOn = wmgr.isCrossWindowBlurEnabled();
-                } else {
-                    blurOn = false;
+                    blurOn = wmgr == null || wmgr.isCrossWindowBlurEnabled();
                 }
                 if (blurOn) {
                     android.view.WindowManager.LayoutParams lp = w.getAttributes();
@@ -3517,14 +3525,38 @@ public class MainActivity extends Activity {
                 }
             } catch (Exception ignored) {}
         }
-        // 400ms 形变入场（0.92 → 1）
-        box.setAlpha(0f);
-        box.setScaleX(0.92f);
-        box.setScaleY(0.92f);
-        box.animate().alpha(1f).scaleX(1f).scaleY(1f)
+
+        // 滚动时模糊 16 → 24dp（只有系统开了跨窗口模糊才真的变）
+        if (blurOn && w != null) {
+            final android.view.Window win = w;
+            sv.setOnScrollChangeListener((v, sx, sy, osx, osy) -> {
+                int childH = sv.getChildAt(0) == null ? 0 : sv.getChildAt(0).getHeight();
+                int max = Math.max(1, childH - sv.getHeight());
+                float p = Math.min(1f, Math.max(0f, (float) sy / max));
+                try {
+                    android.view.WindowManager.LayoutParams lp = win.getAttributes();
+                    lp.setBlurBehindRadius(dp(Math.round(16 + 8 * p)));
+                    win.setAttributes(lp);
+                } catch (Exception ignored) {}
+            });
+        }
+
+        // 400ms 形变入场（0.92 → 1），随后高光扫过一次
+        card.setAlpha(0f);
+        card.setScaleX(0.92f);
+        card.setScaleY(0.92f);
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f)
                 .setDuration(Glass.MORPH_MS)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator())
                 .start();
+        card.post(() -> {
+            final android.animation.ValueAnimator va = android.animation.ValueAnimator
+                    .ofFloat(-dp(70), card.getWidth());
+            va.setDuration(700);
+            va.setStartDelay(180);
+            va.addUpdateListener(a -> card.setSheenX((Float) a.getAnimatedValue()));
+            va.start();
+        });
         if (onDismiss != null) dlg.setOnDismissListener(d -> onDismiss.run());
         return dlg;
     }
