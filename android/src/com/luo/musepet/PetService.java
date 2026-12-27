@@ -331,7 +331,7 @@ public class PetService extends AccessibilityService {
         GradientDrawable dot = new GradientDrawable();
         dot.setShape(GradientDrawable.OVAL);
         dot.setColor(0xFF7ED6A5);
-        dot.setStroke(dp(Dimens.PET_DOT_STROKE), Color.WHITE);
+        dot.setStroke(dp(Dimens.PET_DOT_STROKE), pal().card);
         petStatusDot.setBackground(dot);
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
                 dp(Dimens.PET_DOT_SIZE), dp(Dimens.PET_DOT_SIZE));
@@ -342,9 +342,9 @@ public class PetService extends AccessibilityService {
         petNameCapsule = new TextView(this);
         petNameCapsule.setText("Muse");
         petNameCapsule.setTextSize(10);
-        petNameCapsule.setTextColor(0xFF7A3B5E);
+        petNameCapsule.setTextColor(pal().ink);
         petNameCapsule.setGravity(Gravity.CENTER);
-        petNameCapsule.setBackground(sticker(0xFFFFE3EF, 10, 0xFFFFC7DC));
+        petNameCapsule.setBackground(sticker(pal().accentSoft, 10, pal().rule));
         petNameCapsule.setPadding(dp(8), dp(1), dp(8), dp(2));
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
@@ -357,7 +357,7 @@ public class PetService extends AccessibilityService {
         petStateCapsule.setTextSize(9);
         petStateCapsule.setTextColor(Color.WHITE);
         petStateCapsule.setGravity(Gravity.CENTER);
-        petStateCapsule.setBackground(sticker(0xFFB79CED, 9, 0xFFE7DBFF));
+        petStateCapsule.setBackground(sticker(pal().accent, 9, pal().rule));
         petStateCapsule.setPadding(dp(7), dp(1), dp(7), dp(2));
         petStateCapsule.setVisibility(View.GONE);
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(
@@ -703,10 +703,10 @@ public class PetService extends AccessibilityService {
                 t.setTextSize(15);
                 t.setIncludeFontPadding(false);
                 t.setGravity(Gravity.CENTER);
-                t.setTextColor(0xFF8A5FA8);
+                t.setTextColor(pal().inkMuted);
                 GradientDrawable bg = new GradientDrawable();
                 bg.setShape(GradientDrawable.OVAL);
-                bg.setColor(Color.WHITE);
+                bg.setColor(pal().card);
                 t.setBackground(bg);
                 t.setElevation(dp(4));
                 thinkingView = t;
@@ -803,10 +803,16 @@ public class PetService extends AccessibilityService {
         if (petStatusDot != null) {
             GradientDrawable dot = new GradientDrawable();
             dot.setShape(GradientDrawable.OVAL);
-            dot.setColor(!online ? 0xFFB8B0C9 : paused ? 0xFFD9C7E7 : muted ? 0xFFB79CED : 0xFF7ED6A5);
-            dot.setStroke(dp(2), Color.WHITE);
+            dot.setColor(!online ? pal().inkFaint : paused ? pal().inkMuted : muted ? pal().accent : 0xFF7ED6A5);
+            dot.setStroke(dp(2), pal().card);
             petStatusDot.setBackground(dot);
         }
+    }
+
+    /** 当前主题调色板：悬浮层跟着主人选的主题走（暗色主题同样生效）。 */
+    private Themes.Palette pal() {
+        if (prefs == null) prefs = new Prefs(this);
+        return Themes.byKey(prefs.themeKey());
     }
 
     /** 拖到侧边松手：吸附到最近一侧并立即半隐藏（露一半），点一下探出。 */
@@ -832,9 +838,9 @@ public class PetService extends AccessibilityService {
         t.setTextSize(13);
         t.setIncludeFontPadding(false);
         t.setGravity(Gravity.CENTER);
-        t.setTextColor(active ? Color.WHITE : 0xFF5B4A8A);
-        t.setBackground(sticker(active ? 0xFFB79CED : 0xFFEFE7FF, 12,
-                active ? 0xFFD9C7FF : 0xFFFFC7DC));
+        t.setTextColor(active ? Color.WHITE : pal().ink);
+        t.setBackground(sticker(active ? pal().accent : pal().accentSoft, 12,
+                active ? pal().accent : pal().rule));
         t.setPadding(dp(4), 0, dp(4), 0);
         t.setClickable(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(heightDp), 1f);
@@ -978,10 +984,10 @@ public class PetService extends AccessibilityService {
             FrameLayout circle = new FrameLayout(this);
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(active ? Themes.byKey(prefs.themeKey()).accent : Color.WHITE); // 纯白无描边，激活才填充主题色
+            bg.setColor(active ? pal().accent : pal().card); // 无描边，激活才填充主题色
             circle.setBackground(bg);
             circle.setElevation(dp(Dimens.MENU_ELEVATION));
-            IconView icon = new IconView(this, (Integer) d[0], active ? Color.WHITE : 0xFF4A3A75);
+            IconView icon = new IconView(this, (Integer) d[0], active ? Color.WHITE : pal().ink);
             FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
                     dp(Dimens.MENU_ICON), dp(Dimens.MENU_ICON));
             ilp.gravity = Gravity.CENTER;
@@ -997,7 +1003,7 @@ public class PetService extends AccessibilityService {
             lab.setIncludeFontPadding(false);
             lab.setSingleLine(true);
             lab.setGravity(Gravity.CENTER);
-            lab.setTextColor(0xFF4A3A75); // 标签外置无胶囊底
+            lab.setTextColor(pal().ink); // 标签外置无胶囊底
             lab.setClickable(true);
             lab.setOnClickListener((View.OnClickListener) d[3]);
             FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(labelW, labelH);
@@ -1106,10 +1112,10 @@ public class PetService extends AccessibilityService {
         TextView card = new TextView(this);
         card.setText(text);
         card.setTextSize(Dimens.OV_BUBBLE_SP);
-        card.setTextColor(0xFF333340);
+        card.setTextColor(pal().ink);
         card.setLineSpacing(0, 1.4f);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.WHITE);
+        bg.setColor(pal().card);
         bg.setCornerRadius(dp(Dimens.OV_BUBBLE_RX));
         card.setBackground(bg);
         card.setElevation(dp(3));
@@ -1124,7 +1130,7 @@ public class PetService extends AccessibilityService {
         if (withTail) {
             View tail = new View(this);
             GradientDrawable tbg = new GradientDrawable();
-            tbg.setColor(Color.WHITE);
+            tbg.setColor(pal().card);
             tbg.setCornerRadius(dp(2));
             tail.setBackground(tbg);
             tail.setRotation(45f);
@@ -1230,7 +1236,7 @@ public class PetService extends AccessibilityService {
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setGravity(Gravity.CENTER_VERTICAL);
             GradientDrawable barBg = new GradientDrawable();
-            barBg.setColor(Color.WHITE);
+            barBg.setColor(pal().card);
             barBg.setCornerRadius(dp(Dimens.OV_BAR_RX));
             bar.setBackground(barBg);
             bar.setElevation(dp(3));
@@ -1243,7 +1249,7 @@ public class PetService extends AccessibilityService {
             bar.setLayoutParams(barLp);
 
             FrameLayout home = new FrameLayout(this);
-            IconView homeIcon = new IconView(this, IconView.HOME, 0xFF4A3A75);
+            IconView homeIcon = new IconView(this, IconView.HOME, pal().ink);
             FrameLayout.LayoutParams hiLp = new FrameLayout.LayoutParams(
                     dp(Dimens.OV_BAR_ICON), dp(Dimens.OV_BAR_ICON));
             hiLp.gravity = Gravity.CENTER;
@@ -1256,9 +1262,9 @@ public class PetService extends AccessibilityService {
 
             replyEdit = new EditText(this);
             replyEdit.setHint("回她一句");
-            replyEdit.setHintTextColor(0xFFB8A6C9);
+            replyEdit.setHintTextColor(pal().inkFaint);
             replyEdit.setTextSize(Dimens.OV_REPLY_SP);
-            replyEdit.setTextColor(0xFF333340);
+            replyEdit.setTextColor(pal().ink);
             replyEdit.setSingleLine(true);
             replyEdit.setImeOptions(EditorInfo.IME_ACTION_SEND);
             replyEdit.setBackground(null);
@@ -1277,12 +1283,12 @@ public class PetService extends AccessibilityService {
                     boolean has = c.toString().trim().length() > 0;
                     if (micSendIcon != null) {
                         micSendIcon.setKind(has ? IconView.SEND : IconView.MIC);
-                        micSendIcon.setColor(has ? Color.WHITE : 0xFF4A3A75);
+                        micSendIcon.setColor(has ? Color.WHITE : pal().ink);
                     }
                     if (micCircle != null) {
                         GradientDrawable mb = new GradientDrawable();
                         mb.setShape(GradientDrawable.OVAL);
-                        mb.setColor(has ? 0xFFE56AA0 : 0xFFF1EEF6);
+                        mb.setColor(has ? pal().accent : pal().accentSoft);
                         micCircle.setBackground(mb);
                     }
                     scheduleBubbleHide(60_000);
@@ -1298,9 +1304,9 @@ public class PetService extends AccessibilityService {
             micCircle = new FrameLayout(this);
             GradientDrawable mb = new GradientDrawable();
             mb.setShape(GradientDrawable.OVAL);
-            mb.setColor(0xFFF1EEF6);
+            mb.setColor(pal().accentSoft);
             micCircle.setBackground(mb);
-            micSendIcon = new IconView(this, IconView.MIC, 0xFF4A3A75);
+            micSendIcon = new IconView(this, IconView.MIC, pal().ink);
             FrameLayout.LayoutParams miLp = new FrameLayout.LayoutParams(
                     dp(Dimens.OV_MIC_ICON), dp(Dimens.OV_MIC_ICON));
             miLp.gravity = Gravity.CENTER;
