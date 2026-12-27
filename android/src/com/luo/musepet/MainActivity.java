@@ -3133,8 +3133,9 @@ public class MainActivity extends Activity {
 
     private void applyTheme() {
         if (rootView != null) {
-            rootView.setBackground(new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM, pageColors()));
+            // 页面底：渐变 + 极光柔光（给半透明玻璃卡一点底光）
+            rootView.setBackground(new AuroraDrawable(
+                    pal.pageTop, pal.pageBottom, pal.accent, pal.accentSoft));
         }
         if (stageRoot != null) {
             stageRoot.setBackground(new GradientDrawable(
