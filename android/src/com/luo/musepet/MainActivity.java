@@ -3500,6 +3500,7 @@ public class MainActivity extends Activity {
         root.addView(card, blp);
         root.setOnClickListener(v -> card.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
                 .setDuration(Glass.EXIT_MS).withEndAction(dlg::dismiss).start());
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);   // 不要标题栏
         dlg.setContentView(root);
         dlg.show();
 
