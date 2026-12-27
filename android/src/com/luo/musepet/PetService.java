@@ -971,6 +971,8 @@ public class PetService extends AccessibilityService {
         Integer[] order = {0, 1, 2, 3};
         final int[][] rectsF = chosenRects;
         java.util.Arrays.sort(order, (a, b) -> Integer.compare(rectsF[a][1], rectsF[b][1]));
+        // 先挂到窗口再启动动画：视图未 attach 时 animate() 不会真正跑
+        java.util.List<Object[]> popIns = new java.util.ArrayList<>();
         for (int rank = 0; rank < 4; rank++) {
             int i = order[rank];
             Object[] d = defs[rank];
@@ -1003,15 +1005,10 @@ public class PetService extends AccessibilityService {
             FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(labelW, labelH);
             llp.leftMargin = rectsF[i][2]; llp.topMargin = rectsF[i][3];
             lab.setLayoutParams(llp);
-            // 逐个弹性弹出
             for (View btn : new View[]{circle, lab}) {
                 btn.setAlpha(0f); btn.setScaleX(0.6f); btn.setScaleY(0.6f);
                 menuView.addView(btn);
-                btn.animate().alpha(1f).scaleX(1.05f).scaleY(1.05f)
-                        .setStartDelay(rank * 60L).setDuration(160)
-                        .setInterpolator(new DecelerateInterpolator())
-                        .withEndAction(() -> btn.animate().scaleX(1f).scaleY(1f).setDuration(70).start())
-                        .start();
+                popIns.add(new Object[]{btn, rank});
             }
         }
 
@@ -1020,6 +1017,16 @@ public class PetService extends AccessibilityService {
                 WindowManager.LayoutParams.MATCH_PARENT, false);
         p.x = 0; p.y = 0;
         try { wm.addView(menuView, p); } catch (Exception ignored) { menuView = null; return; }
+        // 挂载成功后才真正播放弹性弹出（避免视图未 attach 时动画不生效）
+        for (Object[] it : popIns) {
+            View btn = (View) it[0];
+            int rank = (Integer) it[1];
+            btn.animate().alpha(1f).scaleX(1.05f).scaleY(1.05f)
+                    .setStartDelay(rank * 60L).setDuration(160)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> btn.animate().scaleX(1f).scaleY(1f).setDuration(70).start())
+                    .start();
+        }
         menuAutoClose = () -> { if (menuView != null) closeMenu(); };
         handler.postDelayed(menuAutoClose, 20_000);
     }
