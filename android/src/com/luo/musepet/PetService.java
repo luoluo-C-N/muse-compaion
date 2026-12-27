@@ -1121,11 +1121,10 @@ public class PetService extends AccessibilityService {
         card.setTextSize(Dimens.OV_BUBBLE_SP);
         card.setTextColor(pal().ink);
         card.setLineSpacing(0, 1.4f);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(pal().card);
-        bg.setCornerRadius(dp(Dimens.OV_BUBBLE_RX));
-        card.setBackground(bg);
-        card.setElevation(dp(3));
+        // 液态玻璃气泡：半透明反光填充 + 1px 内发光/色散边 + 外发光阴影
+        card.setBackground(Glass.card(pal().card, pal().dark, dp(Dimens.OV_BUBBLE_RX), dp(1)));
+        card.setElevation(dp(4));
+        try { card.setOutlineSpotShadowColor(Glass.glow(pal().accent)); } catch (Exception ignored) {}
         card.setPadding(dp(Dimens.OV_BUBBLE_PAD_H), dp(Dimens.OV_BUBBLE_PAD_V),
                 dp(Dimens.OV_BUBBLE_PAD_H), dp(Dimens.OV_BUBBLE_PAD_V));
         card.setClickable(true); // 点卡本身不消失，点外面才消失
@@ -1137,7 +1136,7 @@ public class PetService extends AccessibilityService {
         if (withTail) {
             View tail = new View(this);
             GradientDrawable tbg = new GradientDrawable();
-            tbg.setColor(pal().card);
+            tbg.setColor(Glass.fill(pal().card, pal().dark));
             tbg.setCornerRadius(dp(2));
             tail.setBackground(tbg);
             tail.setRotation(45f);
@@ -1242,11 +1241,9 @@ public class PetService extends AccessibilityService {
             LinearLayout bar = new LinearLayout(this);
             bar.setOrientation(LinearLayout.HORIZONTAL);
             bar.setGravity(Gravity.CENTER_VERTICAL);
-            GradientDrawable barBg = new GradientDrawable();
-            barBg.setColor(pal().card);
-            barBg.setCornerRadius(dp(Dimens.OV_BAR_RX));
-            bar.setBackground(barBg);
-            bar.setElevation(dp(3));
+            bar.setBackground(Glass.card(pal().card, pal().dark, dp(Dimens.OV_BAR_RX), dp(1)));
+            bar.setElevation(dp(4));
+            try { bar.setOutlineSpotShadowColor(Glass.glow(pal().accent)); } catch (Exception ignored) {}
             bar.setPadding(dp(Dimens.OV_BAR_PAD_L), dp(Dimens.OV_BAR_PAD_V),
                     dp(Dimens.OV_BAR_PAD_V), dp(Dimens.OV_BAR_PAD_V));
             bar.setClickable(true);
