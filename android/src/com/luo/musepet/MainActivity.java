@@ -171,6 +171,21 @@ public class MainActivity extends Activity {
         return sw;
     }
 
+    /** 液态玻璃的「按下形变」：按下缩到 0.96，松开/取消回弹 1（不吞掉点击）。 */
+    private void pressDeform(View v) {
+        v.setOnTouchListener((view, e) -> {
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) {
+                view.animate().scaleX(Glass.PRESS_SCALE).scaleY(Glass.PRESS_SCALE)
+                        .setDuration(Glass.PRESS_MS).start();
+            } else if (a == android.view.MotionEvent.ACTION_UP
+                    || a == android.view.MotionEvent.ACTION_CANCEL) {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(Glass.PRESS_MS).start();
+            }
+            return false;
+        });
+    }
+
     private Button button(String s, int bg, int fg) {
         Button b = new Button(this);
         b.setText(s);
@@ -189,24 +204,17 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(Dimens.BTN_GAP_TOP);
         b.setLayoutParams(lp);
+        pressDeform(b);
         return b;
     }
 
     private LinearLayout card() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        if (pal.dark) {
-            // 暗色：发丝边卡（无阴影，层次靠 1px 描边与背景明度差）
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(pal.card);
-            g.setCornerRadius(dp(Dimens.CARD_RX));
-            g.setStroke(dp(1), pal.rule);
-            l.setBackground(g);
-        } else {
-            l.setBackground(rounded(pal.card, Dimens.CARD_RX));
-            l.setElevation(dp(1));
-        }
-        try { l.setOutlineSpotShadowColor(0x33A78FD0); } catch (Exception ignored) {}
+        // 液态玻璃：半透明反光填充 + 1px 内发光 + 色散边；外发光靠染色的 elevation 阴影
+        l.setBackground(Glass.card(pal.card, pal.dark, dp(Glass.CARD_RX), dp(1)));
+        l.setElevation(dp(pal.dark ? 4 : 3));
+        try { l.setOutlineSpotShadowColor(Glass.glow(pal.accent)); } catch (Exception ignored) {}
         l.setPadding(dp(Dimens.CARD_PAD_H), dp(Dimens.CARD_PAD_V),
                 dp(Dimens.CARD_PAD_H), dp(Dimens.CARD_PAD_V));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -1425,6 +1433,19 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** 记忆的「⋯」菜单（玻璃弹窗）：编辑 / 删除。 */
+    private void showMemoryMenu(long id, String text, int rev) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        Button edit = button("编辑", pal.accentSoft, pal.ink);
+        edit.setOnClickListener(v -> editMemory(id, text, rev));
+        box.addView(edit);
+        Button del = button("删除", pal.accentSoft, pal.accent);
+        del.setOnClickListener(v -> deleteMemory(id));
+        box.addView(del);
+        glassDialog(null, box, null, null, null);
+    }
+
     /** 改一条记忆的正文（服务端 /memory/update），空内容不让存。 */
     private void editMemory(long id, String oldText, int rev) {
         if (id < 0) return;
@@ -1432,10 +1453,7 @@ public class MainActivity extends Activity {
         input.setText(oldText);
         input.setTextSize(14);
         input.setSelection(input.getText().length());
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("改一改她记得的事")
-                .setView(input)
-                .setPositiveButton("保存", (d, w) -> {
+        glassDialog("改一改她记得的事", input, "保存", () -> {
                     String text = input.getText().toString().trim();
                     if (text.isEmpty()) {
                         Toast.makeText(this, "不能留空，要删就用 ✕", Toast.LENGTH_SHORT).show();
@@ -1458,9 +1476,7 @@ public class MainActivity extends Activity {
                             }
                         } catch (Exception ignored) {}
                     }).start();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        }, null);
     }
 
     private void renderMemories(org.json.JSONArray arr) {
@@ -1494,11 +1510,7 @@ public class MainActivity extends Activity {
             memoryListBox.addView(timelineMemoryItem(
                     m.optString("text", ""),
                     at > 0 ? relativeTime(at) : "",
-                    () -> new android.app.AlertDialog.Builder(this)
-                            .setItems(new String[]{"编辑", "删除"}, (d, which) -> {
-                                if (which == 0) editMemory(id, m.optString("text", ""), m.optInt("rev", 0));
-                                else deleteMemory(id);
-                            }).show(),
+                    () -> showMemoryMenu(id, m.optString("text", ""), m.optInt("rev", 0)),
                     seq == 0, i == 0));
         }
     }
@@ -1669,10 +1681,7 @@ public class MainActivity extends Activity {
         input.setText(oldText);
         input.setTextSize(14);
         input.setSelection(input.getText().length());
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("改一改交代的事")
-                .setView(input)
-                .setPositiveButton("保存", (d, w) -> {
+        glassDialog("改一改交代的事", input, "保存", () -> {
                     String text = input.getText().toString().trim();
                     if (text.isEmpty()) {
                         Toast.makeText(this, "不能留空，要删就点 ✕", Toast.LENGTH_SHORT).show();
@@ -1690,9 +1699,7 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) {}
                     saveTasks(cur2);
                     renderTasks();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        }, null);
     }
 
     private void renderTasks() {
@@ -2417,11 +2424,7 @@ public class MainActivity extends Activity {
         longtermBtn.setOnClickListener(v -> longtermAction());
         box.addView(longtermBtn);
         updateLongtermUi();
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("长期配对码")
-                .setView(box)
-                .setPositiveButton("好", null)
-                .show();
+        glassDialog("长期配对码", box, "好", null, null);
     }
 
     private void showSizeDialog() {
@@ -2450,11 +2453,7 @@ public class MainActivity extends Activity {
             box.addView(b);
         }
         refreshSizeChips();
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("悬浮小人大小")
-                .setView(box)
-                .setPositiveButton("好", null)
-                .show();
+        glassDialog("悬浮小人大小", box, "好", null, null);
     }
 
     private void refreshSizeValue() {
@@ -2729,7 +2728,10 @@ public class MainActivity extends Activity {
             chev.setPadding(dp(6), 0, 0, 0);
             row.addView(chev);
         }
-        if (onClick != null) row.setOnClickListener(v -> onClick.run());
+        if (onClick != null) {
+            row.setOnClickListener(v -> onClick.run());
+            pressDeform(row);
+        }
         return row;
     }
 
@@ -3450,17 +3452,119 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    /** 把一个卡片塞进弹窗里看/改（列表行点开它）。 */
-    private void showCardDialog(String title, View content) {
+    /**
+     * 液态玻璃弹窗：全屏磨砂遮罩（系统 blur-behind，API 31+）+ 28 圆角玻璃卡 + 400ms 形变入场。
+     * 点遮罩关闭；有 okText 时底部有一个强调色主按钮。
+     */
+    private android.app.Dialog glassDialog(String title, View content, String okText,
+                                           Runnable onOk, Runnable onDismiss) {
+        final android.app.Dialog dlg = new android.app.Dialog(this);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Glass.SCRIM);
+
+        // 玻璃卡（自定义 FrameLayout：自带斜向高光扫过，圆角裁切）
+        GlassCardView card = new GlassCardView(this, dp(70));
+        card.setBackground(Glass.card(pal.card, pal.dark, dp(Glass.DIALOG_RX), dp(1)));
+        card.setClipToOutline(true);
+        card.setElevation(dp(10));
+        try { card.setOutlineSpotShadowColor(Glass.glow(pal.accent)); } catch (Exception ignored) {}
+        card.setClickable(true);   // 点卡片内部不触发「点遮罩关闭」
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), dp(18), dp(20), dp(16));
+        if (title != null && !title.isEmpty()) {
+            TextView t = text(title, 17, pal.ink, true);
+            t.setPadding(0, 0, 0, dp(10));
+            col.addView(t);
+        }
         ScrollView sv = new ScrollView(this);
         sv.addView(content);
-        android.app.AlertDialog dlg = new android.app.AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(sv)
-                .setPositiveButton("好", null)
-                .create();
-        dlg.setOnDismissListener(d -> { refreshHerValues(); refreshStatus(); });
+        col.addView(sv);
+        if (okText != null) {
+            Button ok = button(okText, pal.accent, Color.WHITE);
+            ok.setOnClickListener(v -> card.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+                    .setDuration(Glass.EXIT_MS)
+                    .withEndAction(() -> { dlg.dismiss(); if (onOk != null) onOk.run(); })
+                    .start());
+            col.addView(ok);
+        }
+        card.addView(col, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        blp.gravity = Gravity.CENTER;
+        blp.leftMargin = dp(20);
+        blp.rightMargin = dp(20);
+        root.addView(card, blp);
+        root.setOnClickListener(v -> card.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+                .setDuration(Glass.EXIT_MS).withEndAction(dlg::dismiss).start());
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);   // 不要标题栏
+        dlg.setContentView(root);
         dlg.show();
+
+        android.view.Window w = dlg.getWindow();
+        boolean blurOn = false;
+        if (w != null) {
+            w.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT);
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            // 遮罩自己做（0x66），不要再叠一层系统 dim
+            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    android.view.WindowManager wmgr = (android.view.WindowManager)
+                            getSystemService(WINDOW_SERVICE);
+                    blurOn = wmgr == null || wmgr.isCrossWindowBlurEnabled();
+                }
+                if (blurOn) {
+                    android.view.WindowManager.LayoutParams lp = w.getAttributes();
+                    lp.setBlurBehindRadius(dp(Glass.BLUR_DP));
+                    w.setAttributes(lp);
+                    w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        // 滚动时模糊 16 → 24dp（只有系统开了跨窗口模糊才真的变）
+        if (blurOn && w != null) {
+            final android.view.Window win = w;
+            sv.setOnScrollChangeListener((v, sx, sy, osx, osy) -> {
+                int childH = sv.getChildAt(0) == null ? 0 : sv.getChildAt(0).getHeight();
+                int max = Math.max(1, childH - sv.getHeight());
+                float p = Math.min(1f, Math.max(0f, (float) sy / max));
+                try {
+                    android.view.WindowManager.LayoutParams lp = win.getAttributes();
+                    lp.setBlurBehindRadius(dp(Math.round(16 + 8 * p)));
+                    win.setAttributes(lp);
+                } catch (Exception ignored) {}
+            });
+        }
+
+        // 400ms 形变入场（0.92 → 1），随后高光扫过一次
+        card.setAlpha(0f);
+        card.setScaleX(0.92f);
+        card.setScaleY(0.92f);
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(Glass.MORPH_MS)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
+        card.post(() -> {
+            final android.animation.ValueAnimator va = android.animation.ValueAnimator
+                    .ofFloat(-dp(70), card.getWidth());
+            va.setDuration(700);
+            va.setStartDelay(180);
+            va.addUpdateListener(a -> card.setSheenX((Float) a.getAnimatedValue()));
+            va.start();
+        });
+        if (onDismiss != null) dlg.setOnDismissListener(d -> onDismiss.run());
+        return dlg;
+    }
+
+    /** 把一个卡片塞进弹窗里看/改（列表行点开它）。 */
+    private void showCardDialog(String title, View content) {
+        glassDialog(title, content, "好", null, () -> { refreshHerValues(); refreshStatus(); });
     }
 
     private TextView herValueText() {

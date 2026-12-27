@@ -89,3 +89,21 @@
 - 不复制参考项目代码与素材。
 - 只做 Java 编译级验证（`javac` 对 `android.jar`）；观感必须主人真机确认。
 - 默认冷蓝暗色（#56 起，老奶油粉/夜景自动迁移），浅色主题仍可手动选择。
+
+---
+
+## 五、液态玻璃（2026-12-27 已做）
+
+按主人的 iOS 26 液态玻璃方向，把材质换成玻璃：
+
+- 新增 `Glass.java`：卡片圆角 24 / 弹窗圆角 28、模糊半径 20dp、白 30% 内发光 1px 边、
+  浅色玻璃 alpha ~0xB8 / 暗色 ~0xCC（深色更实）、竖向反光渐变、遮罩 0x66 黑、形变 400ms、按下 0.96。
+- `card()` 改成玻璃：半透明反光填充 + 1px 内发光白边。
+- 所有弹窗改走 `glassDialog()`（原生 `AlertDialog` 已清零）：
+  全屏磨砂遮罩（API 31+ `setBlurBehindRadius` + `FLAG_BLUR_BEHIND`）、
+  28 圆角玻璃卡、400ms 形变入场（0.92→1 + 淡入）、点遮罩关闭、强调色主按钮。
+- 按钮与设置行加「按下形变」：按下缩 0.96、松开回弹（110ms）。
+- 第二轮补齐：色散边（`GlassEdgeDrawable`：青→白→品红渐变描边）、外发光（`Glass.glow` 作为 elevation 阴影色）、
+  动态高光（`GlassCardView.dispatchDraw` 画斜向白带，弹窗入场后扫过一次）、
+  滚动时模糊 16→24dp（弹窗 ScrollView 滚动进度驱动 `setBlurBehindRadius`，仅跨窗口模糊可用时）。
+- 叶喻（实时折射/背景位移）原生 View 仍做不到（要 RenderEffect + 位移贴图），没做。
