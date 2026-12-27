@@ -2300,7 +2300,7 @@ public class MainActivity extends Activity {
         root.addView(settingRow(IconView.EYE, "录屏备用采集", "无障碍截图不可用时", projValue,
                 () -> showCardDialog("录屏备用采集", buildProjectionCard())));
         refreshHerValues();
-        TextView footer = text("Muse 小宠物 v4.1 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, pal.inkFaint, false);
+        TextView footer = text("Muse 小宠物 v4.2 · 我只是 Muse 的眼睛和嘴巴\n只看不操控，关掉无障碍即失效", 11, pal.inkFaint, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
