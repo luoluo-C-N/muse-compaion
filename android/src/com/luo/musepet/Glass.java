@@ -26,6 +26,8 @@ public final class Glass {
 
     /** 形变/入场时长（ms）与按下形变比例。 */
     public static final int MORPH_MS = 400;
+    /** 收起动画时长。 */
+    public static final int EXIT_MS = 160;
     public static final int PRESS_MS = 110;
     public static final float PRESS_SCALE = 0.96f;
 

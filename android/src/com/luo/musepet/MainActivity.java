@@ -3476,7 +3476,10 @@ public class MainActivity extends Activity {
         box.addView(sv);
         if (okText != null) {
             Button ok = button(okText, pal.accent, Color.WHITE);
-            ok.setOnClickListener(v -> { dlg.dismiss(); if (onOk != null) onOk.run(); });
+            ok.setOnClickListener(v -> box.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+                    .setDuration(Glass.EXIT_MS)
+                    .withEndAction(() -> { dlg.dismiss(); if (onOk != null) onOk.run(); })
+                    .start());
             box.addView(ok);
         }
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
@@ -3485,7 +3488,8 @@ public class MainActivity extends Activity {
         blp.leftMargin = dp(20);
         blp.rightMargin = dp(20);
         root.addView(box, blp);
-        root.setOnClickListener(v -> dlg.dismiss());
+        root.setOnClickListener(v -> box.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+                .setDuration(Glass.EXIT_MS).withEndAction(dlg::dismiss).start());
         dlg.setContentView(root);
         dlg.show();
         android.view.Window w = dlg.getWindow();
@@ -3493,8 +3497,19 @@ public class MainActivity extends Activity {
             w.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT,
                     android.view.WindowManager.LayoutParams.MATCH_PARENT);
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            // 遮罩自己做（0x66），不要再叠一层系统 dim
+            w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             try {
+                // 只有系统开了跨窗口模糊才设：部分 ROM / 低版本不支持
+                boolean blurOn = true;
                 if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    android.view.WindowManager wmgr = (android.view.WindowManager)
+                            getSystemService(WINDOW_SERVICE);
+                    if (wmgr != null) blurOn = wmgr.isCrossWindowBlurEnabled();
+                } else {
+                    blurOn = false;
+                }
+                if (blurOn) {
                     android.view.WindowManager.LayoutParams lp = w.getAttributes();
                     lp.setBlurBehindRadius(dp(Glass.BLUR_DP));
                     w.setAttributes(lp);
