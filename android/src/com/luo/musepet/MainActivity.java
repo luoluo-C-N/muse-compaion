@@ -825,6 +825,7 @@ public class MainActivity extends Activity {
         fblp.leftMargin = dp(16);
         feedBtn.setLayoutParams(fblp);
         feedBtn.setOnClickListener(v -> {
+            flySnack(feedBtn);
             stageReact(R.drawable.pet_happy, "啊呜，小点心收下啦，邪王真眼补充能量！");
             bumpIntimacy();
             touchCompanion("snack");
@@ -2784,6 +2785,33 @@ public class MainActivity extends Activity {
             {"happy", "嘿嘿，再摸一下也可以哦"},
             {"surprise", "邪王真眼感应到了你的手！"},
     };
+
+    /** 喂食的小点心：从「喂她」按钮飞到她嘴边再消失（纯本地，不耗网络）。 */
+    private void flySnack(View from) {
+        if (!(stageRoot instanceof FrameLayout) || stagePet == null || from == null) return;
+        final FrameLayout stage = (FrameLayout) stageRoot;
+        final TextView snack = text("🍬", 22, 0xFFFFFFFF, false);
+        snack.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        stage.addView(snack);
+        float sx = from.getLeft();
+        float sy = from.getTop();
+        float tx = stagePet.getLeft() + stagePet.getWidth() / 2f - dp(12);
+        float ty = stagePet.getTop() + stagePet.getHeight() * 0.40f;
+        snack.setTranslationX(sx);
+        snack.setTranslationY(sy);
+        snack.setAlpha(0f);
+        snack.animate()
+                .alpha(1f)
+                .translationX(tx).translationY(ty)
+                .setDuration(420)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .withEndAction(() -> snack.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f)
+                        .setDuration(140)
+                        .withEndAction(() -> { try { stage.removeView(snack); } catch (Exception ignored) {} })
+                        .start())
+                .start();
+    }
 
     private void stageReact(int sprite, String line) {
         setPetSprite(sprite);
