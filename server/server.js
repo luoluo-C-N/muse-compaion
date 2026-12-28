@@ -442,6 +442,9 @@ const server = http.createServer(async (req, res) => {
           memories: (state.device && state.device.memory_enabled && state.device.recall_enabled !== false)
             ? recentMemories(state.memories, RECALL_MAX) : [],
           mood: (state.device && state.device.mood) || null,
+          // 回复方向：最近 10 条对话（她说的/主人说的），让回复接得上话、不复读
+          history: state.history.slice(-10),
+          last_replies: state.history.filter(h => h.type === 'muse').slice(-3).map(h => h.text),
         });
       }
       // prompt-context lite：hooks 一次拿全（帧/记忆/信号/状态/最近对话），不用拼多次请求
@@ -622,7 +625,8 @@ const server = http.createServer(async (req, res) => {
       fs.writeFileSync(path.join(DATA, file), buf, { mode: 0o600 });
       // 只保留最新 3 张待处理，旧的删掉
       let appName = ''; try { appName = decodeURIComponent(String(req.headers['x-app-name'] || '')); } catch {}
-      state.pending.push({ seq, file, mode: String(req.headers['x-mode'] || '').slice(0,128), app: String(req.headers['x-app'] || '').slice(0,128), app_name: appName.slice(0,128), taken_at: Number(req.headers['x-taken-at']) || now, at: now, bytes: buf.length });
+      const changeLevel = ['subtle','normal','dramatic'].includes(String(req.headers['x-change-level'] || '')) ? String(req.headers['x-change-level']) : 'normal';
+      state.pending.push({ seq, file, mode: String(req.headers['x-mode'] || '').slice(0,128), app: String(req.headers['x-app'] || '').slice(0,128), app_name: appName.slice(0,128), change_level: changeLevel, taken_at: Number(req.headers['x-taken-at']) || now, at: now, bytes: buf.length });
       while (state.pending.length > 3) {
         const old = state.pending.shift();
         try { fs.unlinkSync(path.join(DATA, old.file)); } catch {}

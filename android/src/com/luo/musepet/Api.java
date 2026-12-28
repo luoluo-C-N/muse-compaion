@@ -68,13 +68,15 @@ public class Api {
         return res;
     }
 
-    public static void uploadFrame(byte[] jpeg, String mode, String app, String appName, String token) throws Exception {
+    public static void uploadFrame(byte[] jpeg, String mode, String app, String appName,
+                                   String changeLevel, String token) throws Exception {
         HttpURLConnection c = conn("/frame", "POST", token);
         c.setRequestProperty("Content-Type", "image/jpeg");
         c.setRequestProperty("X-Mode", mode);
         c.setRequestProperty("X-App", app == null ? "" : app);
         try { c.setRequestProperty("X-App-Name", java.net.URLEncoder.encode(appName == null ? "" : appName, "UTF-8")); } catch (Exception ignored) {}
         c.setRequestProperty("X-Taken-At", String.valueOf(System.currentTimeMillis()));
+        c.setRequestProperty("X-Change-Level", changeLevel == null ? "normal" : changeLevel);
         c.setDoOutput(true);
         try (OutputStream out = c.getOutputStream()) {
             out.write(jpeg);

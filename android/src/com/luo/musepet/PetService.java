@@ -1623,12 +1623,6 @@ public class PetService extends AccessibilityService {
 
     private void processFrame(Bitmap bmp, String pkg) {
         try {
-            // 上传最小间隔 8 秒（together 档也不突破），省电省流量；
-            // 节流时不更新 lastGrid，变化不会被吞掉，下一轮仍会上传
-            if (System.currentTimeMillis() - lastUploadAt < 8_000) {
-                bmp.recycle();
-                return;
-            }
             float[] grid = luminanceGrid(bmp);
             // 几乎全黑：多半是受保护页面（FLAG_SECURE / DRM）或屏幕刚灭，宁可不传
             double meanLum = 0;
@@ -1638,6 +1632,7 @@ public class PetService extends AccessibilityService {
                 bmp.recycle();
                 return;
             }
+            double changedRatio = 0;
             if (lastGrid != null) {
                 double sum = 0;
                 int changed = 0;
@@ -1646,13 +1641,24 @@ public class PetService extends AccessibilityService {
                     sum += d;
                     if (d > 22) changed++;
                 }
+                changedRatio = (double) changed / grid.length;
                 double mean = sum / grid.length;
-                if (mean < 3.0 && changed < grid.length * 0.03) {
+                if (mean < 3.0 && changedRatio < 0.03) {
                     bmp.recycle();
                     return; // 画面基本没变，不打扰 Muse
                 }
             }
             lastGrid = grid;
+            // 变化等级：给 Muse 判断「切了应用 / 在刷内容 / 只是动了一下」
+            String changeLevel = changedRatio >= 0.25 ? "dramatic"
+                    : changedRatio >= 0.08 ? "normal" : "subtle";
+            // 一起看档 5 秒 / 其他档 8 秒；切了应用（剧烈变化）无视节流立刻传
+            long minGap = "together".equals(prefs.effectiveMode()) ? 5_000 : 8_000;
+            if (!"dramatic".equals(changeLevel)
+                    && System.currentTimeMillis() - lastUploadAt < minGap) {
+                bmp.recycle();
+                return;
+            }
 
             int w = bmp.getWidth(), h = bmp.getHeight();
             int longest = Math.max(w, h);
@@ -1670,7 +1676,7 @@ public class PetService extends AccessibilityService {
                 android.content.pm.PackageManager pm = getPackageManager();
                 appName = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
             } catch (Exception ignored) {}
-            Api.uploadFrame(baos.toByteArray(), prefs.effectiveMode(), pkg, appName, prefs.token());
+            Api.uploadFrame(baos.toByteArray(), prefs.effectiveMode(), pkg, appName, changeLevel, prefs.token());
             online = true;
             showThinking(); // 已递给 Muse，她在看
             handler.post(this::updatePetState);
