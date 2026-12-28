@@ -127,7 +127,7 @@ public class ProjectionService extends Service {
                 android.content.pm.PackageManager pm = getPackageManager();
                 appName = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
             } catch (Exception ignored) {}
-            Api.uploadFrame(baos.toByteArray(), prefs.effectiveMode(), pkg, appName, token);
+            Api.uploadFrame(baos.toByteArray(), prefs.effectiveMode(), pkg, appName, "normal", token);
             lastUploadAt = System.currentTimeMillis();
         } catch (Exception ignored) {
         } finally {
