@@ -1707,8 +1707,11 @@ public class PetService extends AccessibilityService {
                 Api.postState(prefs, true);
             }
             bg.execute(PetService.this::pollEvents);
-            // 轮询失败指数退避：3s -> 6s -> 12s -> 24s -> 48s -> 60s 封顶
-            long delay = Math.min(60_000L, 3_000L << Math.min(pollFailures, 5));
+            // 轮询失败指数退避：3s -> 6s -> 12s -> 24s -> 48s -> 60s 封顶；
+            // 刚递过画面（思考窗口 20s）时 1s 快轮：她一开口马上知道，平均省 1.5s
+            long delay = System.currentTimeMillis() - lastUploadAt < 20_000
+                    ? 1_000L
+                    : Math.min(60_000L, 3_000L << Math.min(pollFailures, 5));
             handler.postDelayed(this, delay);
         }
     };

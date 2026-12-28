@@ -103,7 +103,10 @@ public class ProjectionService extends Service {
             img = r.acquireLatestImage();
             if (img == null) return;
             long now = System.currentTimeMillis();
-            long interval = Math.max(8_000L, Prefs.intervalMs(prefs.effectiveMode()));
+            // 一起看档 1fps（ImageReader 本来就能连续出帧，别浪费）；
+            // 其他档维持原采样间隔。仅在前台服务运行时生效，电池可接受。
+            long interval = "together".equals(prefs.effectiveMode())
+                    ? 1_000L : Math.max(8_000L, Prefs.intervalMs(prefs.effectiveMode()));
             if (now - lastUploadAt < interval) return;
             if (!PetService.projectionAllowed()) return;      // 和主路线同一套门槛
             String token = prefs.token();
